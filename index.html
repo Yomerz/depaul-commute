@@ -16,6 +16,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e0f12);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5a5d66,#a3a7b0);--line:light-dark(#e3e4e8,#2a2c33);--blue:#005596;--blueD:light-dark(#004478,#0b2c4d);--accent:#e4002b;--walk:light-dark(#9a9ca3,#6e717a)}
+/* phones and browsers without light-dark() (iOS before 17.5): plain colours, so buttons and the selected option still show */
+@supports not (color:light-dark(#fff,#000)){
+:root{--bg:#fff;--ink:#111;--mute:#5a5d66;--line:#e3e4e8;--blueD:#004478;--walk:#9a9ca3}
+@media (prefers-color-scheme:dark){:root{--bg:#0e0f12;--ink:#f2f2f2;--mute:#a3a7b0;--line:#2a2c33;--blueD:#0b2c4d;--walk:#6e717a}}
+.map.notiles{background:var(--line)}
+}
+button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -56,7 +63,8 @@ article h2{margin:0;font-size:22px;font-weight:800;font-stretch:112%;line-height
 .simple{margin:-6px 0 14px;font-weight:700;font-size:15px}
 .opts{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 16px}
 .opts button{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:52px;padding:6px 14px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line);white-space:normal;text-align:left;line-height:1.25}
-.opts button:hover{box-shadow:inset 0 0 0 2px var(--mute)}
+@media (hover:hover){.opts button:hover{box-shadow:inset 0 0 0 2px var(--mute)}}
+.opts button:active{transform:scale(.97)}
 .opts button[aria-pressed=true]{background:var(--ink);color:var(--bg);box-shadow:none}
 .opts span{font-weight:400;font-size:13px}
 .big{display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap}
@@ -121,7 +129,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 8</p></section>
+</div><p class="ver" id="ver">Version 9</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -186,7 +194,7 @@ function setup(){
 }
 function services(date,wd){
   const A=new Uint8Array(D.services.length),per={},stale=[];
-  D.services.forEach(([ag,days,s,e],i)=>{per[ag]??=0;if(days[wd]==='1'&&date>=s&&date<=e){A[i]=1;per[ag]++}});
+  D.services.forEach(([ag,days,s,e],i)=>{if(per[ag]==null)per[ag]=0;if(days[wd]==='1'&&date>=s&&date<=e){A[i]=1;per[ag]++}});
   const ex=D.exc[date];if(ex){ex.a.forEach(i=>{A[i]=1;per[D.services[i][0]]++});ex.r.forEach(i=>A[i]=0)}
   for(const ag in per)if(!per[ag]){stale.push(ag);let lastEnd=0;D.services.forEach(([g,days,s,e])=>{if(g===ag&&days[wd]==='1')lastEnd=Math.max(lastEnd,e)});D.services.forEach(([g,days,s,e],i)=>{if(g===ag&&days[wd]==='1'&&e===lastEnd)A[i]=1})}
   return {A,stale};
@@ -275,7 +283,7 @@ function plan(o,T,svc,acc){
     const out=[];for(const l of legs){const q=out[out.length-1];if(l.type==='walk'&&q&&q.type==='walk'){q.t+=l.t;q.text=l.text;q.pts=q.pts.concat(l.pts)}else out.push(l)}
     return {total:x.key-x.e-T,key:x.key,rides:x.k,walks,legs:out,drove};
   };
-  const score=r=>r.key+Math.max(0,r.legs.at(-1).t-10)*0.5+CHANGE_COST*Math.max(0,r.rides-1)+XFER_WALK_COST*r.walks;
+  const score=r=>r.key+Math.max(0,r.legs[r.legs.length-1].t-10)*0.5+CHANGE_COST*Math.max(0,r.rides-1)+XFER_WALK_COST*r.walks;
   return cand.map((cs,c)=>{
     if(!cs.length)return null;
     const all=cs.map(x=>build(x,c));
@@ -439,10 +447,10 @@ function drawMap(ci){
   const all=[],dot=(p,c,tip,big)=>{const k=L.circleMarker(p,{radius:big?8:5,color:'#fff',weight:2,fillColor:c,fillOpacity:1}).addTo(m);if(tip)k.bindTooltip(tip);all.push(p)};
   for(const l of r.legs){
     if(!l.pts||!l.pts.length)continue;
-    if(l.type==='ride'){const ri=rinfo(l.r);L.polyline(l.pts,{color:ri.c,weight:6,opacity:.95}).addTo(m);l.pts.slice(1,-1).forEach(p=>dot(p,ri.c));dot(l.pts[0],ri.c,`Board ${ri.pill} at ${l.from}`,1);dot(l.pts.at(-1),ri.c,`Get off at ${l.to}`,1)}
+    if(l.type==='ride'){const ri=rinfo(l.r);L.polyline(l.pts,{color:ri.c,weight:6,opacity:.95}).addTo(m);l.pts.slice(1,-1).forEach(p=>dot(p,ri.c));dot(l.pts[0],ri.c,`Board ${ri.pill} at ${l.from}`,1);dot(l.pts[l.pts.length-1],ri.c,`Get off at ${l.to}`,1)}
     else if(l.pts.length>1){L.polyline(l.pts,{color:'#6e717a',weight:4,dashArray:l.type==='drive'?'10 6':'2 8',lineCap:'round'}).addTo(m);all.push(...l.pts)}
   }
-  const first=r.legs[0].pts[0],last=r.legs.at(-1).pts.at(-1);
+  const lastLeg=r.legs[r.legs.length-1],first=r.legs[0].pts[0],last=lastLeg.pts[lastLeg.pts.length-1];
   dot(first,'#111','Start',1);dot(last,'#e4002b',CAMPUS[ci].name,1);
   m.fitBounds(L.latLngBounds(all),{padding:[24,24]});
 }
@@ -493,6 +501,15 @@ sq.addEventListener('blur',()=>setTimeout(()=>{sl.hidden=true;sq.setAttribute('a
     if(saved.mode==='stop'&&GK.get(saved.stop)){sel=GK.get(saved.stop);sq.value=sel.name;setMode('stop')}
     for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say('');render();
   }catch(e){say('Couldn’t load the timetables. Check your connection and reload.')}
+})();
+// Phones (and home-screen apps) can keep an old copy of this page: if a newer version is online, load it once
+(async()=>{
+  try{
+    const mine=+($('ver').textContent.match(/\d+/)||[0])[0];
+    const t=await (await fetch('index.html?check='+Date.now(),{cache:'no-store'})).text();
+    const m=t.match(/id="ver">Version (\d+)/),v=m?+m[1]:0,k='depaul-upd-'+v;
+    if(v>mine&&!sessionStorage.getItem(k)){sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}
+  }catch(e){}
 })();
 }
 </script>
