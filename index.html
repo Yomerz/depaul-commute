@@ -65,6 +65,7 @@ main .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:cl
 article{border-top:6px solid var(--ink);padding-top:14px}
 article h2{margin:0;font-size:22px;font-weight:800;font-stretch:112%;line-height:1.15}
 .addr{color:var(--mute);font-size:14px;margin:2px 0 14px}
+#out.stale article{opacity:.45;transition:opacity .2s}
 .simple{margin:-6px 0 14px;font-weight:700;font-size:15px}
 .opts{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 16px}
 .opts button{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:52px;padding:6px 14px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line);white-space:normal;text-align:left;line-height:1.25}
@@ -135,7 +136,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 15</p></section>
+</div><p class="ver" id="ver">Version 16</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -440,6 +441,7 @@ $('home').hidden=!saved.home;
 let timer;
 function render(){
   if(!D)return;
+  $('out').classList.remove('stale');
   saved.last=here.value;saved.acc=acc.value;saved.when=$('when').value;saved.mode=mode;saved.stop=sel?.key;store();
   if(mode==='stop'&&!sel){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say('Search for a stop or station above and pick it from the list.');return}
   const o=mode==='stop'?{lat:sel.lat,lon:sel.lon,label:sel.name,stops:sel.stops}:locate(here.value);
@@ -469,10 +471,16 @@ function render(){
   LAST=res.map(x=>x&&x[0]);
   if(scrollAfter){scrollAfter=false;$('out').scrollIntoView({behavior:'smooth',block:'start'})}
 }
-const later=()=>{clearTimeout(timer);timer=setTimeout(render,250)};
-here.addEventListener('input',later);
-[dt,tm,acc,$('when')].forEach(e=>e.addEventListener('change',render));
-tm.addEventListener('input',later);
+// Searches only run from Find routes. Changing anything else just updates the form;
+// results already on screen fade so it's clear they no longer match, until Find routes is tapped again.
+const changed=(hint)=>{
+  const has=!!$('out').querySelector('article');
+  if(has)$('out').classList.add('stale');
+  say(hint||(has?'Settings changed. Tap Find routes to update your trip.':'Tap Find routes when you’re ready.'));
+};
+here.addEventListener('input',()=>changed());
+[dt,tm,acc,$('when')].forEach(e=>e.addEventListener('change',()=>changed()));
+tm.addEventListener('input',()=>changed());
 // Find routes button (and Enter): run the search with everything set above, then bring the results into view on phones
 $('f').addEventListener('submit',e=>{
   e.preventDefault();
@@ -485,13 +493,13 @@ $('f').addEventListener('submit',e=>{
     const base=x=>x.lc.replace(/\s*\(.*\)\s*$/,''),typed=sq.value.trim().toLowerCase(),exact=h.filter(x=>x.lc===typed);
     if(!(exact.length===1&&/\(/.test(typed))&&h.filter(x=>base(x)===base(h[0])).length>1){sq.focus();showList();return say(`There's more than one ${h[0].name.replace(/\s*\(.*\)\s*$/,'')}. Pick the one you mean from the list (the lines each one serves are shown under it).`)}
     scrollAfter=innerWidth<=760;
-    choose(h[0]);
+    choose(h[0]);render();
   }else{scrollAfter=innerWidth<=760&&(mode==='stop'||!!locate(here.value));render()}
 });
 let scrollAfter=false;
-$('later').addEventListener('click',()=>{if($('when').value==='now'){$('when').value='dep';syncWhen()}const [h,m]=tm.value.split(':').map(Number),t=(h*60+m+30)%1440;tm.value=`${pad(Math.floor(t/60))}:${pad(t%60)}`;render()});
-$('sethome').addEventListener('click',()=>{if(mode==='stop'){if(!sel)return say('Pick a stop first, then save it.');saved.home={stop:sel.key}}else{if(!locate(here.value))return say('Type or find your home location first, then save it.');saved.home={q:here.value}}store();$('home').hidden=false;say('Saved as home. Next time the planner opens straight to your trip from home.')});
-$('home').addEventListener('click',()=>{const h=saved.home;if(!h)return;if(h.stop&&GK.get(h.stop)){choose(GK.get(h.stop))}else if(h.q){setMode('loc');here.value=h.q;render()}});
+$('later').addEventListener('click',()=>{if($('when').value==='now'){$('when').value='dep';syncWhen()}const [h,m]=tm.value.split(':').map(Number),t=(h*60+m+30)%1440;tm.value=`${pad(Math.floor(t/60))}:${pad(t%60)}`;changed(`Time moved to ${fmt(t)}. Tap Find routes to see trips then.`)});
+$('sethome').addEventListener('click',()=>{if(mode==='stop'){if(!sel)return say('Pick a stop first, then save it.');saved.home={stop:sel.key}}else{if(!locate(here.value))return say('Type or find your home location first, then save it.');saved.home={q:here.value}}store();$('home').hidden=false;say('Saved as home. Next time the planner opens with it filled in: just tap Find routes.')});
+$('home').addEventListener('click',()=>{const h=saved.home;if(!h)return;if(h.stop&&GK.get(h.stop)){choose(GK.get(h.stop))}else if(h.q){setMode('loc');here.value=h.q;changed('Home filled in. Tap Find routes to plan your trip.')}});
 $('gps').addEventListener('click',()=>{
   const fail=()=>say('Location isn’t available here. Inside the Claude app, pages can’t read your location: open the planner’s own web link instead, or type where you are.');
   if(!navigator.geolocation)return fail();
@@ -545,16 +553,16 @@ $('out').addEventListener('click',e=>{
 });
 const sq=$('sq'),sl=$('sl');
 function setMode(m){mode=m;$('mLoc').setAttribute('aria-pressed',m==='loc');$('mStop').setAttribute('aria-pressed',m==='stop');$('locBox').hidden=m!=='loc';$('stopBox').hidden=m!=='stop';$('acc').disabled=m==='stop'}
-$('mLoc').addEventListener('click',()=>{setMode('loc');render()});
-$('mStop').addEventListener('click',()=>{setMode('stop');render();sq.focus()});
+$('mLoc').addEventListener('click',()=>{setMode('loc');changed()});
+$('mStop').addEventListener('click',()=>{setMode('stop');changed(sel?null:'Search for a stop or station, pick it from the list, then tap Find routes.');sq.focus()});
 function showList(){
   hits=D?search(sq.value):[];act=-1;
   sl.innerHTML=hits.map((g,i)=>`<li role="option" id="o${i}" data-i="${i}" aria-selected="false">${esc(g.name)}<small>${esc(g.sub)}</small></li>`).join('')||(sq.value.trim().length>1?'<li aria-disabled="true">No stops match that name</li>':'');
   sl.hidden=!sl.innerHTML;sq.setAttribute('aria-expanded',!sl.hidden);
 }
 function hilite(i){act=i;[...sl.children].forEach((li,k)=>li.setAttribute('aria-selected',k===i));const li=sl.children[i];if(li){li.scrollIntoView({block:'nearest'});sq.setAttribute('aria-activedescendant',li.id)}}
-function choose(g){sel=g;setMode('stop');sq.value=g.name;sl.hidden=true;sq.setAttribute('aria-expanded','false');render()}
-sq.addEventListener('input',()=>{sel=null;showList()});
+function choose(g){sel=g;setMode('stop');sq.value=g.name;sl.hidden=true;sq.setAttribute('aria-expanded','false');changed(`Starting from ${g.name} (${g.sub}). Tap Find routes to plan your trip.`)}
+sq.addEventListener('input',()=>{sel=null;showList();if($('out').querySelector('article'))changed()});
 sq.addEventListener('focus',()=>{if(sq.value&&!sel)showList()});
 sq.addEventListener('keydown',e=>{
   if(e.key==='ArrowDown'&&hits.length){e.preventDefault();hilite(Math.min(hits.length-1,act+1))}
@@ -573,7 +581,8 @@ sq.addEventListener('blur',()=>setTimeout(()=>{sl.hidden=true;sq.setAttribute('a
     const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}
     D=JSON.parse(new TextDecoder().decode(buf));setup();
     if(saved.mode==='stop'&&GK.get(saved.stop)){sel=GK.get(saved.stop);sq.value=sel.name;setMode('stop')}
-    for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say('');render();
+    for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';
+    say(mode==='stop'&&sel?`Starting from ${sel.name}. Tap Find routes to plan your trip.`:here.value.trim()?'Ready. Check the time and day, then tap Find routes.':'Type where you are or tap Use my location, then tap Find routes.');
   }catch(e){say('Couldn’t load the timetables. Check your connection and reload.')}
 })();
 // Phones (and home-screen apps) can keep an old copy of this page: if a newer version is online, load it once
