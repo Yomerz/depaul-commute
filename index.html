@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DePaul commute planner</title>
-<meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave, and it finds the fastest scheduled route with transfers and arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
+<meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave, and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
@@ -53,6 +53,7 @@ main .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:cl
 article{border-top:6px solid var(--ink);padding-top:14px}
 article h2{margin:0;font-size:22px;font-weight:800;font-stretch:112%;line-height:1.15}
 .addr{color:var(--mute);font-size:14px;margin:2px 0 14px}
+.simple{margin:-6px 0 14px;font-weight:700;font-size:15px}
 .big{display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap}
 .big b{display:block;font-size:clamp(40px,6vw,60px);line-height:1;font-weight:800;font-stretch:112%;font-variant-numeric:tabular-nums}
 .big span{font-size:14px;color:var(--mute)}
@@ -93,7 +94,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
 <body>
 <header class="band"><div class="wrap">
   <h1>Get to DePaul</h1>
-  <p>Fastest scheduled route to the Loop and Lincoln Park campuses from anywhere in Chicagoland, on CTA trains and buses, Metra and Pace.</p>
+  <p>The simplest scheduled route, with as few changes as possible, to the Loop and Lincoln Park campuses from anywhere in Chicagoland, on CTA trains and buses, Metra and Pace.</p>
   <form id="f">
     <div class="wide">
       <div class="seg"><button type="button" id="mLoc" aria-pressed="true">My location</button><button type="button" id="mStop" aria-pressed="false">Choose a stop</button></div>
@@ -112,9 +113,10 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
 
 <section class="info band"><div class="wrap">
   <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. Delays aren't included, so use live directions to check before you go.</p></div>
+  <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only shown if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 6</p></section>
+</div><p class="ver" id="ver">Version 7</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -189,14 +191,25 @@ class Heap{constructor(){this.k=[];this.v=[]}get size(){return this.k.length}
  pop(){const K=this.k,V=this.v,rk=K[0],rv=V[0],lk=K.pop(),lv=V.pop();if(K.length){let i=0;const n=K.length;while(true){let l=2*i+1,r=l+1,m=i,mk=lk;if(l<n&&K[l]<mk){m=l;mk=K[l]}if(r<n&&K[r]<mk){m=r}if(m===i)break;K[i]=K[m];V[i]=V[m];i=m}K[i]=lk;V[i]=lv}return [rk,rv]}}
 function lb(a,x){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<x)lo=m+1;else hi=m}return lo}
 
+// How much longer a simpler trip may take: each change of vehicle avoided is worth this many minutes,
+// and each walk between two different stops during a change costs a few more, so newcomers get the plainest route
+const CHANGE_COST=20,XFER_WALK_COST=6,MAX_RIDES=4,XFER_WALK_M=350;
+function findTrip(p,i,b,svc,T){
+  let bk=-1,bd=Infinity;
+  for(let k=lb(p.t,b-p.mo[i]);k<p.t.length;k++){const st=p.t[k];if(st+p.mi[i]>=bd||st>T+360)break;if(!svc[p.v[k]])continue;const dep=st+p.o[p.x[k]][i];if(dep>=b&&dep<bd){bd=dep;bk=k}}
+  return [bk,bd];
+}
 function plan(o,T,svc,acc){
-  const arr=new Float64Array(N).fill(Infinity),prev=new Array(N),veh=new Uint8Array(N),H=new Heap,boarded=new Map;
-  // E: extra cost carried along a path so that a minute of driving counts as 1.5 minutes when trips are compared; shown times subtract it
-  const E=new Float64Array(N),push=(s,t,info,v,e=0)=>{if(t<arr[s]-1e-6){arr[s]=t;prev[s]=info;veh[s]=v;E[s]=e;H.push(t,s)}};
+  // Round-by-round search: round k holds the best arrivals using exactly k rides.
+  // Keys are arrival minutes plus an extra cost (a minute of driving counts as 1.5 minutes); shown times subtract it.
+  const INF=Infinity,mk=()=>new Float64Array(N).fill(INF);
+  const A=[mk()],EA=[new Float64Array(N)],PA=[[]],R=[null],ER=[null],PR=[null],best=mk();
+  const set0=(s,t,info,e=0)=>{if(t<A[0][s]){A[0][s]=t;EA[0][s]=e;PA[0][s]=info;best[s]=t}};
   const walkable=near(o.lat,o.lon,2000).map(([s,d])=>[s,walkMin(d)]).filter(x=>x[1]<=25);
   const closest=walkable.reduce((m,x)=>Math.min(m,x[1]),Infinity);
-  if(o.stops)for(const s of o.stops)push(s,T,{k:'in',m:'start',t:0},0);
-  else if(acc!=='drive')for(const [s,w] of walkable)push(s,T+w,{k:'in',m:'walk',t:w},0);
+  if(o.stops)for(const s of o.stops)set0(s,T,{k:'in',m:'start',t:0});
+  // long walks on unfamiliar streets are hard too: each minute past 10 counts as 1.5 minutes when comparing
+  else if(acc!=='drive')for(const [s,w] of walkable){const x=Math.max(0,w-10)*0.5;set0(s,T+w+x,{k:'in',m:'walk',t:w},x)}
   // In auto mode, offer driving whenever no train station is within a 15-minute walk
   const railWalk=walkMin(RAIL.reduce((m,s)=>Math.min(m,hav(o.lat,o.lon,LAT[s],LON[s])),Infinity));
   const drove=!o.stops&&(acc==='drive'||(acc==='auto'&&(closest>15||railWalk>15)));
@@ -204,48 +217,67 @@ function plan(o,T,svc,acc){
     // drive only to nearby stations (about 25 min or less), plus the 3 closest Metra stations
     const ds=RAIL.map(s=>[s,hav(o.lat,o.lon,LAT[s],LON[s])]).sort((a,b)=>a[1]-b[1]);
     const metra3=new Set(ds.filter(([s])=>MODE[s]===0).slice(0,3).map(x=>x[0]));
-    for(const [s,d] of ds){const dm=driveMin(d);if(dm<=25||metra3.has(s))push(s,T+dm*1.5,{k:'in',m:'drive',t:dm},0,dm*0.5)}
+    for(const [s,d] of ds){const dm=driveMin(d);if(dm<=25||metra3.has(s))set0(s,T+dm*1.5,{k:'in',m:'drive',t:dm},dm*0.5)}
   }
-  const best=CAMPUS.map(c=>{const d=hav(o.lat,o.lon,c.lat,c.lon);return {t:d<4000?T+walkMin(d):Infinity,s:-1,w:walkMin(d)}});
-  let pops=0;
-  while(H.size){
-    const [t,s]=H.pop();if(t>arr[s]+1e-6)continue;
-    if(t>=Math.max(best[0].t,best[1].t)||++pops>200000)break;
-    for(let c=0;c<2;c++){const w=CN[c].get(s);if(w!=null&&t+w<best[c].t)best[c]={t:t+w,s,w,e:E[s]}}
-    const b=t-E[s]+(veh[s]?1:0),L=SP[s];
-    for(let q=0;q<L.length;q+=2){
-      const pi=L[q],i=L[q+1],p=D.patterns[pi];if(i>=p.s.length-1)continue;
-      let bk=-1,bd=Infinity;
-      for(let k=lb(p.t,b-p.mo[i]);k<p.t.length;k++){const st=p.t[k];if(st+p.mi[i]>=bd||st>T+360)break;if(!svc[p.v[k]])continue;const dep=st+p.o[p.x[k]][i];if(dep>=b&&dep<bd){bd=dep;bk=k}}
-      if(bk<0)continue;
-      const was=boarded.get(pi);if(was&&was[0]<=bd&&was[1]<=i)continue;
-      boarded.set(pi,[bd,i]);
-      const st=p.t[bk],ov=p.o[p.x[bk]];
-      // each change of vehicle counts 4 extra minutes when comparing trips, so simpler trips win close calls
-      const e2=E[s]+(prev[s]&&prev[s].k!=='in'?4:0);
-      for(let j=i+1;j<p.s.length;j++)push(p.s[j],st+ov[j]+e2,{k:'ride',p:pi,i,j,from:s,dep:bd},1,e2);
+  const cand=CAMPUS.map(c=>{const d=hav(o.lat,o.lon,c.lat,c.lon);return d<4000?[{k:-1,key:T+walkMin(d),w:walkMin(d),e:0}]:[]});
+  const egress=(k,arr,ea,ok)=>{for(let c=0;c<2;c++){let b=null;for(const [s,w] of CN[c]){const v=arr[s];if(v<INF&&(!ok||ok(s))&&(!b||v+w<b.key))b={k,s,w,key:v+w,e:ea[s]}}if(b)cand[c].push(b)}};
+  // starting at, or driving to, a stop that is already near campus: just walk from there
+  egress(0,A[0],EA[0],s=>PA[0][s].m!=='walk');
+  // stop following trips that are already well past any useful arrival
+  const bound=()=>{let m=-INF;for(const cs of cand){let b=INF;for(const x of cs)b=Math.min(b,x.key);m=Math.max(m,b)}return m+CHANGE_COST*2+30};
+  let marked=[];for(let s=0;s<N;s++)if(A[0][s]<INF)marked.push(s);
+  for(let k=1;k<=MAX_RIDES&&marked.length;k++){
+    const Rk=mk(),ERk=new Float64Array(N),PRk=[],Ak=mk(),EAk=new Float64Array(N),PAk=[];
+    R.push(Rk);ER.push(ERk);PR.push(PRk);A.push(Ak);EA.push(EAk);PA.push(PAk);
+    const Ap=A[k-1],EAp=EA[k-1],PAp=PA[k-1],lim=bound(),Q=new Map;
+    for(const s of marked){const L=SP[s];for(let q=0;q<L.length;q+=2){const pi=L[q],i=L[q+1];if(i>=D.patterns[pi].s.length-1)continue;const c=Q.get(pi);if(c==null||i<c)Q.set(pi,i)}}
+    const hit=[];
+    for(const [pi,i0] of Q){
+      const p=D.patterns[pi],n=p.s.length;let tk=-1,bs=-1,bd=0,be=0,ov=null,st=0;
+      for(let i=i0;i<n;i++){
+        const s=p.s[i];
+        if(tk>=0){const key=st+ov[i]+be;if(key<best[s]-1e-6&&key<=lim){if(Rk[s]===INF)hit.push(s);Rk[s]=key;ERk[s]=be;PRk[s]={p:pi,i:bs,j:i,from:p.s[bs],dep:bd};best[s]=key}}
+        if(i<n-1&&Ap[s]<INF){
+          const e=EAp[s],b=Ap[s]-e+(PAp[s].k==='ride'?1:0);
+          if(tk<0||b<st+ov[i]){const [nk,nd]=findTrip(p,i,b,svc,T);if(nk>=0&&(tk<0||nd<st+ov[i])){tk=nk;bs=i;bd=nd;be=e;st=p.t[nk];ov=p.o[p.x[nk]]}}
+        }
+      }
     }
-    if(prev[s]&&prev[s].k!=='walk')for(const [n,d] of near(LAT[s],LON[s],450))if(n!==s)push(n,t+Math.max(1,walkMin(d)),{k:'walk',from:s,t:Math.max(1,walkMin(d))},0,E[s]);
+    const nm=new Set(hit);
+    for(const s of hit){Ak[s]=Rk[s];EAk[s]=ERk[s];PAk[s]={k:'ride'}}
+    // short walks to a nearby stop to change vehicles
+    for(const s of hit)for(const [n,d] of near(LAT[s],LON[s],XFER_WALK_M)){if(n===s)continue;const wt=Math.max(1,walkMin(d)),key=Rk[s]+wt;if(key<best[n]-1e-6&&key<Ak[n]){Ak[n]=key;EAk[n]=ERk[s];PAk[n]={k:'walk',from:s,t:wt};best[n]=key;nm.add(n)}}
+    egress(k,Rk,ERk);
+    marked=[...nm];
   }
-  return best.map((b,c)=>{
-    if(!isFinite(b.t))return null;
-    const P=x=>[LAT[x],LON[x]],CP=[CAMPUS[c].lat,CAMPUS[c].lon];
-    if(b.s<0)return {total:b.w,legs:[{type:'walk',t:b.w,text:`Walk to ${CAMPUS[c].addr.split(',')[0]}`,at:T,pts:[[o.lat,o.lon],CP]}]};
-    const R=x=>arr[x]-E[x];
-    const chain=[];let s=b.s;
-    while(prev[s]&&prev[s].k!=='in'){chain.unshift({...prev[s],to:s});s=prev[s].from}
-    const a=prev[s],legs=[];
+  const P=x=>[LAT[x],LON[x]],realA=(k,s)=>A[k][s]-EA[k][s],realR=(k,s)=>R[k][s]-ER[k][s];
+  const build=(x,c)=>{
+    const CP=[CAMPUS[c].lat,CAMPUS[c].lon],fin=`Walk to ${CAMPUS[c].addr.split(',')[0]}`;
+    if(x.k<0)return {total:x.key-T,key:x.key,rides:0,walks:0,legs:[{type:'walk',t:x.w,text:fin,at:T,pts:[[o.lat,o.lon],CP]}]};
+    const chain=[];let kk=x.k,s=x.s;
+    while(kk>0){const r=PR[kk][s];chain.unshift({k:'ride',...r,to:s,kk});s=r.from;kk--;if(kk>0&&PA[kk][s].k==='walk'){const w=PA[kk][s];chain.unshift({k:'walk',from:w.from,to:s,t:w.t,kk});s=w.from}}
+    const a=PA[0][s],legs=[];
     legs.push({start:a.m==='start',pts:a.m==='start'?[P(s)]:[[o.lat,o.lon],P(s)],type:a.m==='start'?'walk':a.m,t:a.t,at:T,text:a.m==='start'?`Start at ${sname(s)}`:`${a.m==='drive'?'Drive or get dropped off at':'Walk to'} ${sname(s)}`});
+    let walks=0;
     for(const c of chain){
-      if(c.k==='walk'){legs.push({pts:[P(c.from),P(c.to)],type:'walk',t:c.t,at:R(c.from),text:`Walk to ${sname(c.to)}`});continue}
-      const w=c.dep-R(c.from);if(w>0.5)legs.push({type:'wait',t:w,at:R(c.from)});
+      if(c.k==='walk'){walks++;legs.push({pts:[P(c.from),P(c.to)],type:'walk',t:c.t,at:realR(c.kk,c.from),text:`Walk to ${sname(c.to)} to change`});continue}
+      const w=c.dep-realA(c.kk-1,c.from);if(w>0.5)legs.push({type:'wait',t:w,at:realA(c.kk-1,c.from)});
       const p=D.patterns[c.p];
-      legs.push({pts:p.s.slice(c.i,c.j+1).map(P),stop:P(c.from),type:'ride',r:p.r,to:D.stops[c.to][0],from:D.stops[c.from][0],head:D.stops[p.s[p.s.length-1]][0],n:c.j-c.i,t:R(c.to)-c.dep,at:c.dep,end:R(c.to)});
+      legs.push({pts:p.s.slice(c.i,c.j+1).map(P),stop:P(c.from),type:'ride',r:p.r,to:D.stops[c.to][0],from:D.stops[c.from][0],head:D.stops[p.s[p.s.length-1]][0],n:c.j-c.i,t:realR(c.kk,c.to)-c.dep,at:c.dep,end:realR(c.kk,c.to)});
     }
-    legs.push({pts:[P(b.s),CP],type:'walk',t:b.w,at:R(b.s),text:`Walk to ${CAMPUS[c].addr.split(',')[0]}`});
+    legs.push({pts:[P(x.s),CP],type:'walk',t:x.w,at:x.k?realR(x.k,x.s):realA(0,x.s),text:fin});
     // merge back-to-back walks
-    const out=[];for(const l of legs){const p=out[out.length-1];if(l.type==='walk'&&p&&p.type==='walk'){p.t+=l.t;p.text=l.text;p.pts=p.pts.concat(l.pts)}else out.push(l)}
-    return {total:b.t-(b.e||0)-T,legs:out,drove};
+    const out=[];for(const l of legs){const q=out[out.length-1];if(l.type==='walk'&&q&&q.type==='walk'){q.t+=l.t;q.text=l.text;q.pts=q.pts.concat(l.pts)}else out.push(l)}
+    return {total:x.key-x.e-T,key:x.key,rides:x.k,walks,legs:out,drove};
+  };
+  const score=r=>r.key+Math.max(0,r.legs.at(-1).t-10)*0.5+CHANGE_COST*Math.max(0,r.rides-1)+XFER_WALK_COST*r.walks;
+  return cand.map((cs,c)=>{
+    if(!cs.length)return null;
+    const all=cs.map(x=>build(x,c));
+    const pick=all.reduce((a,b)=>score(b)<score(a)?b:a);
+    const fast=all.reduce((a,b)=>b.total<a.total?b:a);
+    if(fast!==pick&&pick.total-fast.total>=5&&fast.rides>pick.rides)pick.faster={min:Math.round(pick.total-fast.total),more:fast.rides-pick.rides};
+    return pick;
   });
 }
 
@@ -259,6 +291,7 @@ function rinfo(r){
   if(ag==='cta')return {pill:`CTA ${sh}`,name:lg,c,fg,kind:'bus'};
   return {pill:`Pace ${sh}`.trim(),name:lg,c,fg,kind:'bus'};
 }
+const rk=r=>{const l=r.legs.find(l=>l.type==='ride');return rinfo(l.r).kind==='train'?'train':'bus'};
 function card(c,r,T,o,ci){
   const og=o?`${o.lat.toFixed(5)},${o.lon.toFixed(5)}`:'';
   const gm=`https://www.google.com/maps/dir/?api=1${og?`&origin=${og}`:''}&destination=${encodeURIComponent(c.q)}&travelmode=transit`;
@@ -276,10 +309,12 @@ function card(c,r,T,o,ci){
   const end=r.legs.reduce((a,l)=>a,0);
   return `<article>
     <h2>${c.name}</h2><p class="addr">${esc(c.addr)}</p>
+    <p class="simple">${r.rides===0?(r.legs[0].type==='drive'?'Drive or get dropped off, then walk':'Walk there, no transit needed'):r.rides===1?`One ${rk(r)}, no changes`:`${r.rides-1} change${r.rides>2?'s':''}: ${r.legs.filter(l=>l.type==='ride').map(l=>esc(rinfo(l.r).pill)).join(' → ')}`}</p>
     <div class="big"><div class="arr"><b>${fmt(T+r.total)}</b><span>arrive</span></div><div><b>${Math.round(r.total)}</b><span>minutes door to door</span></div></div>
     <div class="bar">${seg}</div>
     <div class="legend"><span>Ride ${sum(['ride'])} min</span><span>Wait ${sum(['wait'])} min</span><span>${r.drove&&r.legs[0].type==='drive'?'Drive':'Walk'} ${sum(['walk','drive'])} min</span></div>
     <ol>${items}<li class="end" style="--c:var(--accent)"><time>${fmt(T+r.total)}</time><span class="rail"></span><div class="t"><strong>Arrive at ${c.name}</strong></div></li></ol>
+    ${r.faster?`<p class="addr">A route with ${r.faster.more} more change${r.faster.more>1?'s':''} gets there about ${r.faster.min} min sooner. This simpler one is easier if you're new to Chicago.</p>`:''}
     ${go}
   </article>`;
 }
