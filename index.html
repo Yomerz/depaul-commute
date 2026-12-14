@@ -54,6 +54,8 @@ select:focus-visible,input:focus-visible,a:focus-visible,button:focus-visible{ou
 #sl li{display:block;min-height:44px;padding:8px 10px;border-radius:4px;cursor:pointer}
 #sl li small{display:block;color:#5a5d66;font-size:13px}
 #sl li[aria-selected=true],#sl li:hover{background:#e6eff8}
+button.run{min-height:52px;font-size:17px;padding:0 32px;box-shadow:0 2px 0 rgba(0,0,0,.25)}
+@media(max-width:700px){button.run{width:100%}}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chips button{min-height:44px}
 .note{font-size:14px;opacity:.92;margin-top:12px;min-height:1.4em}
@@ -119,6 +121,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
     <div class="day"><label for="dt">Day</label><input id="dt" type="date"></div>
     <div class="whenbox"><label for="tm">Time</label><div class="when"><select id="when" aria-label="Leave at or arrive by"><option value="dep">Leave at</option><option value="arr">Arrive by</option></select><input id="tm" type="time"></div></div>
     <div class="acc"><label for="acc">Getting to the first stop</label><select id="acc"><option value="auto">Walk, or drive if it's far</option><option value="walk">Walk only</option><option value="drive">Drive or get dropped off</option></select></div>
+    <div class="wide"><button type="submit" id="run" class="run">Find routes</button></div>
   </form>
   <div class="chips"><button type="button" class="ghost" id="home">From home</button><button type="button" class="ghost" id="sethome">Save as home</button><button type="button" class="ghost" id="later">30 min later</button></div>
   <div class="note" id="msg" role="status">Loading timetables…</div>
@@ -131,7 +134,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 10</p></section>
+</div><p class="ver" id="ver">Version 11</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -450,12 +453,28 @@ function render(){
   OPTS=res;SEL=[];CTX={Ts,o,mode:arrMode?'arr':'dep'};
   $('out').innerHTML=CAMPUS.map((c,i)=>card(c,res[i],Ts[i],o,i)).join('');
   LAST=res.map(x=>x&&x[0]);
+  if(scrollAfter){scrollAfter=false;$('out').scrollIntoView({behavior:'smooth',block:'start'})}
 }
 const later=()=>{clearTimeout(timer);timer=setTimeout(render,250)};
 here.addEventListener('input',later);
 [dt,tm,acc,$('when')].forEach(e=>e.addEventListener('change',render));
 tm.addEventListener('input',later);
-$('f').addEventListener('submit',e=>{e.preventDefault();render()});
+// Find routes button (and Enter): run the search with everything set above, then bring the results into view on phones
+$('f').addEventListener('submit',e=>{
+  e.preventDefault();
+  if(!D)return say('Still loading timetables, one moment…');
+  clearTimeout(timer);scrollAfter=false;
+  if(mode==='stop'&&!sel){
+    const h=search(sq.value);
+    if(!h.length)return say(sq.value.trim()?'No stop matches that name. Try another spelling, then pick it from the list.':'Type a stop or station name first.');
+    // several stops with the same name (like Belmont): let the user pick rather than guess
+    const base=x=>x.lc.replace(/\s*\(.*\)\s*$/,''),typed=sq.value.trim().toLowerCase(),exact=h.filter(x=>x.lc===typed);
+    if(!(exact.length===1&&/\(/.test(typed))&&h.filter(x=>base(x)===base(h[0])).length>1){sq.focus();showList();return say(`There's more than one ${h[0].name.replace(/\s*\(.*\)\s*$/,'')}. Pick the one you mean from the list (the lines each one serves are shown under it).`)}
+    scrollAfter=innerWidth<=760;
+    choose(h[0]);
+  }else{scrollAfter=innerWidth<=760&&(mode==='stop'||!!locate(here.value));render()}
+});
+let scrollAfter=false;
 $('later').addEventListener('click',()=>{const [h,m]=tm.value.split(':').map(Number),t=(h*60+m+30)%1440;tm.value=`${pad(Math.floor(t/60))}:${pad(t%60)}`;render()});
 $('sethome').addEventListener('click',()=>{if(mode==='stop'){if(!sel)return say('Pick a stop first, then save it.');saved.home={stop:sel.key}}else{if(!locate(here.value))return say('Type or find your home location first, then save it.');saved.home={q:here.value}}store();$('home').hidden=false;say('Saved as home. Next time the planner opens straight to your trip from home.')});
 $('home').addEventListener('click',()=>{const h=saved.home;if(!h)return;if(h.stop&&GK.get(h.stop)){choose(GK.get(h.stop))}else if(h.q){setMode('loc');here.value=h.q;render()}});
