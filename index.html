@@ -133,9 +133,9 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
 <section class="info band"><div class="wrap">
   <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. Delays aren't included, so use live directions to check before you go.</p></div>
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
-  <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
+  <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 14</p></section>
+</div><p class="ver" id="ver">Version 15</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -224,7 +224,9 @@ function plan(o,T,svc,acc){
   const INF=Infinity,mk=()=>new Float64Array(N).fill(INF);
   const A=[mk()],EA=[new Float64Array(N)],PA=[[]],R=[null],ER=[null],PR=[null],best=mk();
   const set0=(s,t,info,e=0)=>{if(t<A[0][s]){A[0][s]=t;EA[0][s]=e;PA[0][s]=info;best[s]=t}};
-  const walkable=near(o.lat,o.lon,2000).map(([s,d])=>[s,walkMin(d)]).filter(x=>x[1]<=25);
+  let walkable=near(o.lat,o.lon,2000).map(([s,d])=>[s,walkMin(d)]).filter(x=>x[1]<=25);
+  // walking only and nothing within 25 minutes: allow a longer walk rather than finding nothing
+  if(!walkable.length&&acc==='walk'&&!o.stops)walkable=near(o.lat,o.lon,3500).map(([s,d])=>[s,walkMin(d)]).filter(x=>x[1]<=50);
   const closest=walkable.reduce((m,x)=>Math.min(m,x[1]),Infinity);
   if(o.stops)for(const s of o.stops)set0(s,T,{k:'in',m:'start',t:0});
   // long walks on unfamiliar streets are hard too: each minute past 10 counts as 1.5 minutes when comparing
@@ -451,12 +453,15 @@ function render(){
   if(arrMode&&!render.go){say('Working out when you need to leave…');clearTimeout(render.tid);render.tid=setTimeout(()=>{render.go=1;try{render()}finally{render.go=0}},40);return}
   let res,Ts;
   if(arrMode)({res,Ts}=arriveBy(o,T,A,acc.value));else{res=plan(o,T,A,acc.value);Ts=[T,T]}
-  const nb=near(o.lat,o.lon,2000).sort((a,b)=>a[1]-b[1])[0];
+  const nb=near(o.lat,o.lon,3500).sort((a,b)=>a[1]-b[1])[0];
   const nr=RAIL.map(s=>[s,hav(o.lat,o.lon,LAT[s],LON[s])]).sort((a,b)=>a[1]-b[1])[0];
-  let m=o.stops?`Starting at ${sel.name} (${sel.sub}).`:`From ${o.label}`+(nb?`: nearest stop is ${D.stops[nb[0]][0]}, about ${Math.max(1,Math.round(walkMin(nb[1])))} min on foot.`:': no stop within walking distance, so routes start with a drive to a station.');
-  if(!o.stops&&nr&&acc.value!=='walk'&&(!nb||walkMin(nb[1])>15||acc.value==='drive'))m+=` Nearest train station: ${sname(nr[0])}, about ${Math.round(driveMin(nr[1]))} min by car.`;
+  const walkOnly=acc.value==='walk',far=!o.stops&&(!nb||walkMin(nb[1])>25);
+  let m=o.stops?`Starting at ${sel.name} (${sel.sub}).`:`From ${o.label}`+(nb?`: nearest stop is ${D.stops[nb[0]][0]}, about ${Math.max(1,Math.round(walkMin(nb[1])))} min on foot.`:walkOnly?': there is no stop within about an hour on foot.':': no stop within walking distance, so routes start with a drive to a station.');
+  if(!o.stops&&nr&&!walkOnly&&(!nb||walkMin(nb[1])>15||acc.value==='drive'))m+=` Nearest train station: ${sname(nr[0])}, about ${Math.round(driveMin(nr[1]))} min by car.`;
+  // a long walk to the first stop: point to the drive option, which is usually much quicker
+  if(far&&walkOnly)m+=` That's a long walk. If you can drive or get dropped off at a station, choose "Walk, or drive if it's far" under Getting to the first stop for a quicker trip.`;
   if(stale.length)m+=` The published ${stale.map(a=>a==='cta'?'CTA':a[0].toUpperCase()+a.slice(1)).join(' and ')} timetable doesn't cover this date yet, so the usual schedule for this day of the week is used.`;
-  if(arrMode){const lb=CAMPUS.map((c,i)=>res[i]?`${fmt(Ts[i])} for ${i===0?'the Loop':'Lincoln Park'}`:null).filter(Boolean);m+=lb.length?` To arrive by ${fmt(T)}, leave by ${lb.join(', or ')}.`:` No scheduled trip arrives by ${fmt(T)}. Try a later time.`}
+  if(arrMode){const lb=CAMPUS.map((c,i)=>res[i]?`${fmt(Ts[i])} for ${i===0?'the Loop':'Lincoln Park'}`:null).filter(Boolean);m+=lb.length?` To arrive by ${fmt(T)}, leave by ${lb.join(', or ')}.`:` No scheduled trip arrives by ${fmt(T)}. Try a later time${walkOnly?', or allow driving to a station under Getting to the first stop':''}.`}
   say(m);
   for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}
   OPTS=res;SEL=[];CTX={Ts,o,mode:arrMode?'arr':'dep'};
