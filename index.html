@@ -6,6 +6,9 @@
 <title>DePaul commute planner</title>
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
+<!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
+<meta name="app-build" content="18">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 18 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -65,6 +68,10 @@ main .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:cl
 article{border-top:6px solid var(--ink);padding-top:14px}
 article h2{margin:0;font-size:22px;font-weight:800;font-stretch:112%;line-height:1.15}
 .addr{color:var(--mute);font-size:14px;margin:2px 0 14px}
+.upd{position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:1000;display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:calc(100vw - 24px);padding:10px 10px 10px 16px;border-radius:8px;background:#111;color:#fff;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.upd[hidden]{display:none}
+.upd button{min-height:40px}
+.upd .x{background:transparent;color:#fff;font-size:22px;padding:0 10px}
 #out.stale article{opacity:.45;transition:opacity .2s}
 .simple{margin:-6px 0 14px;font-weight:700;font-size:15px}
 .opts{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 16px}
@@ -136,7 +143,8 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 17</p></section>
+</div><p class="ver" id="ver">Version 7.4</p></section>
+<div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -588,15 +596,24 @@ sq.addEventListener('blur',()=>setTimeout(()=>{sl.hidden=true;sq.setAttribute('a
     say(mode==='stop'&&sel?`Starting from ${sel.name}. Tap Find routes to plan your trip.`:here.value.trim()?'Ready. Check the time and day, then tap Find routes.':'Type where you are or tap Use my location, then tap Find routes.');
   }catch(e){say('Couldn’t load the timetables. Check your connection and reload.')}
 })();
-// Phones (and home-screen apps) can keep an old copy of this page: if a newer version is online, load it once
-(async()=>{
-  try{
-    const mine=+($('ver').textContent.match(/\d+/)||[0])[0];
-    const t=await (await fetch('index.html?check='+Date.now(),{cache:'no-store'})).text();
-    const m=t.match(/id="ver">Version (\d+)/),v=m?+m[1]:0,k='depaul-upd-'+v;
-    if(v>mine&&!sessionStorage.getItem(k)){sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}
-  }catch(e){}
-})();
+// Update check. Phones (and home-screen apps) can keep an old copy of this page.
+// Each upload has a build number (the app-build meta tag), separate from the version people see.
+// On opening: if a newer build is online, load it once. While open: check every 30 minutes and
+// whenever the page comes back into view, and offer an Update bar rather than reloading mid-trip.
+{
+  const BUILD=+document.querySelector('meta[name="app-build"]').content;
+  const latest=async()=>{const t=await (await fetch('index.html?check='+Date.now(),{cache:'no-store'})).text();const m=t.match(/<meta name="app-build" content="(\d+)"/);return m?+m[1]:0};
+  const go=b=>location.replace(location.pathname+'?v='+b);
+  let lastCheck=Date.now();
+  (async()=>{try{const b=await latest(),k='depaul-upd-'+b;if(b>BUILD&&!sessionStorage.getItem(k)){sessionStorage.setItem(k,'1');go(b)}}catch(e){}})();
+  const bg=async()=>{
+    if(Date.now()-lastCheck<5*60000)return;lastCheck=Date.now();
+    try{const b=await latest();if(b>BUILD){$('updgo').onclick=()=>go(b);$('upd').hidden=false}}catch(e){}
+  };
+  setInterval(()=>{lastCheck=0;bg()},30*60000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')bg()});
+  $('updx').addEventListener('click',()=>{$('upd').hidden=true});
+}
 }
 </script>
 </body>
