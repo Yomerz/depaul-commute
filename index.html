@@ -134,7 +134,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 11</p></section>
+</div><p class="ver" id="ver">Version 12</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -482,7 +482,15 @@ $('gps').addEventListener('click',()=>{
   const fail=()=>say('Location isn’t available here. Inside the Claude app, pages can’t read your location: open the planner’s own web link instead, or type where you are.');
   if(!navigator.geolocation)return fail();
   say('Finding you…');
-  try{navigator.geolocation.getCurrentPosition(p=>{setMode('loc');here.value=`${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`;render()},fail,{enableHighAccuracy:true,timeout:12000,maximumAge:60000})}catch(e){fail()}
+  try{navigator.geolocation.getCurrentPosition(p=>{
+    // only fill in where you are; the search runs when you tap Find routes
+    setMode('loc');here.value=`${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`;
+    saved.last=here.value;store();
+    for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';
+    const acc=p.coords.accuracy,nb=D?near(p.coords.latitude,p.coords.longitude,2000).sort((a,b)=>a[1]-b[1])[0]:null;
+    say(`Got your location${acc?` (accurate to about ${acc<1000?Math.round(acc/10)*10+' m':(acc/1609).toFixed(1)+' miles'})`:''}${nb?`, near ${D.stops[nb[0]][0]}`:''}. Set the day and time, then tap Find routes.`);
+    $('run').focus({preventScroll:true});
+  },fail,{enableHighAccuracy:true,timeout:12000,maximumAge:60000})}catch(e){fail()}
 });
 
 function drawMap(ci){
