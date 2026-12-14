@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DePaul commute planner</title>
-<meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave, and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
+<meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
@@ -38,6 +38,8 @@ header p{margin:0;max-width:64ch;opacity:.9}
 form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:20px}
 form .wide{grid-column:1/-1}
 @media(max-width:700px){form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}form .acc{grid-column:1/-1}}
+.when{display:flex;gap:6px}.when select{flex:0 0 auto;width:auto}.when input{flex:1 1 96px}
+@media(max-width:700px){form .whenbox,form .day{grid-column:1/-1}}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1 1 220px}
 label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
 select,input{width:100%;min-height:46px;font:inherit;font-size:16px;border:0;border-radius:6px;padding:8px 10px;background:#fff;color:#111}
@@ -114,8 +116,8 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
       <div id="locBox"><label for="here">Where are you?</label><div class="row"><input id="here" type="text" autocomplete="off" placeholder="Address, cross streets or coordinates"><button type="button" id="gps">Use my location</button></div></div>
       <div id="stopBox" hidden><label for="sq">Start from a stop or station</label><div class="combo"><input id="sq" type="search" role="combobox" aria-expanded="false" aria-controls="sl" aria-autocomplete="list" autocomplete="off" placeholder="Search CTA, Metra and Pace stops, like Naperville or Belmont"><ul id="sl" role="listbox" hidden></ul></div></div>
     </div>
-    <div><label for="dt">Day</label><input id="dt" type="date"></div>
-    <div><label for="tm">Leaving at</label><input id="tm" type="time"></div>
+    <div class="day"><label for="dt">Day</label><input id="dt" type="date"></div>
+    <div class="whenbox"><label for="tm">Time</label><div class="when"><select id="when" aria-label="Leave at or arrive by"><option value="dep">Leave at</option><option value="arr">Arrive by</option></select><input id="tm" type="time"></div></div>
     <div class="acc"><label for="acc">Getting to the first stop</label><select id="acc"><option value="auto">Walk, or drive if it's far</option><option value="walk">Walk only</option><option value="drive">Drive or get dropped off</option></select></div>
   </form>
   <div class="chips"><button type="button" class="ghost" id="home">From home</button><button type="button" class="ghost" id="sethome">Save as home</button><button type="button" class="ghost" id="later">30 min later</button></div>
@@ -129,7 +131,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 9</p></section>
+</div><p class="ver" id="ver">Version 10</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -299,6 +301,32 @@ function plan(o,T,svc,acc){
   });
 }
 
+// "Arrive by": find, for each campus, the latest departure whose recommended route still arrives in time.
+// Each guess jumps by however early or late the last guess arrived, then closes in to the minute.
+function arriveBy(o,AR,svc,acc){
+  const cache=new Map,ev=T=>{if(!cache.has(T))cache.set(T,plan(o,T,svc,acc));return cache.get(T)};
+  const arrOf=(T,c)=>{const r=ev(T)[c];return r?T+r[0].total:Infinity};
+  const res=[null,null],Ts=[AR,AR],floor=Math.max(0,AR-300);
+  // first guess: a quick depart-now style plan says roughly how long each trip takes
+  const g0=ev(Math.max(floor,AR-90));
+  for(let c=0;c<2;c++){
+    let lo=null,hi=AR+1,T=g0[c]?AR-g0[c][0].total-1:AR-75;
+    for(let it=0;it<20;it++){
+      T=Math.min(hi-1,Math.max(floor,Math.round(T)));
+      if(lo!=null&&T<=lo)T=Math.ceil((lo+hi)/2);
+      if(lo!=null&&hi-lo<=1)break;
+      const r=ev(T)[c],a=r?T+r[0].total:Infinity;
+      if(a<=AR){
+        // on time: you could leave as much later as you'd wait at the first stop, then test one minute past that
+        lo=T;const w=r[0].legs[1]&&r[0].legs[1].type==='wait'?Math.floor(r[0].legs[1].t):0;T=w>=1?T+w:T+1;
+      }else{hi=T;if(T<=floor)break;T=a===Infinity?T-45:T-(a-AR)-1}
+    }
+    if(lo==null)continue;
+    Ts[c]=lo;res[c]=ev(lo)[c].filter((x,k)=>k===0||lo+x.total<=AR+0.5);
+  }
+  return {res,Ts};
+}
+
 const sname=s=>D.stops[s][0]+(MODE[s]<=1&&!/station|terminal/i.test(D.stops[s][0])?' station':'');
 function rinfo(r){
   const [ag,sh,lg,col,ty]=D.routes[r];
@@ -337,7 +365,7 @@ function card(c,opts,T,o,ci){
     <h2>${c.name}</h2><p class="addr">${esc(c.addr)}</p>
     ${chooser}
     <p class="simple">${r.rides===0?(r.legs[0].type==='drive'?'Drive or get dropped off, then walk':'Walk there, no transit needed'):r.rides===1?`One ${rk(r)}, no changes`:`${r.rides-1} change${r.rides>2?'s':''}: ${r.legs.filter(l=>l.type==='ride').map(l=>esc(rinfo(l.r).pill)).join(' → ')}`}</p>
-    <div class="big"><div class="arr"><b>${fmt(T+r.total)}</b><span>arrive</span></div><div><b>${Math.round(r.total)}</b><span>minutes door to door</span></div></div>
+    <div class="big">${CTX.mode==='arr'?`<div class="arr"><b>${fmt(T)}</b><span>leave by</span></div><div><b>${fmt(T+r.total)}</b><span>arrive</span></div><div><b>${Math.round(r.total)}</b><span>min</span></div>`:`<div class="arr"><b>${fmt(T+r.total)}</b><span>arrive</span></div><div><b>${Math.round(r.total)}</b><span>minutes door to door</span></div>`}</div>
     <div class="bar">${seg}</div>
     <div class="legend"><span>Ride ${sum(['ride'])} min</span><span>Wait ${sum(['wait'])} min</span><span>${r.drove&&r.legs[0].type==='drive'?'Drive':'Walk'} ${sum(['walk','drive'])} min</span></div>
     <ol>${items}<li class="end" style="--c:var(--accent)"><time>${fmt(T+r.total)}</time><span class="rail"></span><div class="t"><strong>Arrive at ${c.name}</strong></div></li></ol>
@@ -393,34 +421,39 @@ const now=new Date();dt.value=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${p
 here.value=saved.home?.q??saved.last??'';
 let mode='loc',sel=null,act=-1,hits=[];
 if(saved.acc)acc.value=saved.acc;
+if(saved.when)$('when').value=saved.when;
 $('home').hidden=!saved.home;
 
 let timer;
 function render(){
   if(!D)return;
-  saved.last=here.value;saved.acc=acc.value;saved.mode=mode;saved.stop=sel?.key;store();
+  saved.last=here.value;saved.acc=acc.value;saved.when=$('when').value;saved.mode=mode;saved.stop=sel?.key;store();
   if(mode==='stop'&&!sel){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say('Search for a stop or station above and pick it from the list.');return}
   const o=mode==='stop'?{lat:sel.lat,lon:sel.lon,label:sel.name,stops:sel.stops}:locate(here.value);
   if(!o){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say(here.value.trim()?'I couldn’t place that. Try a station name (like Naperville or Davis), a Chicago address (1200 W Belmont), cross streets (Belmont & Western) or coordinates.':'Tap Use my location, or type where you are.');return}
   const [y,mo,d]=dt.value.split('-').map(Number),day=new Date(y,mo-1,d),wd=(day.getDay()+6)%7,date=y*10000+mo*100+d;
   const [h,mi]=(tm.value||'08:00').split(':').map(Number),T=h*60+mi;
   const {A,stale}=services(date,wd);
-  const t0=performance.now();
-  const res=plan(o,T,A,acc.value);
+  const arrMode=$('when').value==='arr';
+  // working backwards takes a moment: show a message first so the page doesn't look frozen
+  if(arrMode&&!render.go){say('Working out when you need to leave…');clearTimeout(render.tid);render.tid=setTimeout(()=>{render.go=1;try{render()}finally{render.go=0}},40);return}
+  let res,Ts;
+  if(arrMode)({res,Ts}=arriveBy(o,T,A,acc.value));else{res=plan(o,T,A,acc.value);Ts=[T,T]}
   const nb=near(o.lat,o.lon,2000).sort((a,b)=>a[1]-b[1])[0];
   const nr=RAIL.map(s=>[s,hav(o.lat,o.lon,LAT[s],LON[s])]).sort((a,b)=>a[1]-b[1])[0];
   let m=o.stops?`Starting at ${sel.name} (${sel.sub}).`:`From ${o.label}`+(nb?`: nearest stop is ${D.stops[nb[0]][0]}, about ${Math.max(1,Math.round(walkMin(nb[1])))} min on foot.`:': no stop within walking distance, so routes start with a drive to a station.');
   if(!o.stops&&nr&&acc.value!=='walk'&&(!nb||walkMin(nb[1])>15||acc.value==='drive'))m+=` Nearest train station: ${sname(nr[0])}, about ${Math.round(driveMin(nr[1]))} min by car.`;
   if(stale.length)m+=` The published ${stale.map(a=>a==='cta'?'CTA':a[0].toUpperCase()+a.slice(1)).join(' and ')} timetable doesn't cover this date yet, so the usual schedule for this day of the week is used.`;
+  if(arrMode){const lb=CAMPUS.map((c,i)=>res[i]?`${fmt(Ts[i])} for ${i===0?'the Loop':'Lincoln Park'}`:null).filter(Boolean);m+=lb.length?` To arrive by ${fmt(T)}, leave by ${lb.join(', or ')}.`:` No scheduled trip arrives by ${fmt(T)}. Try a later time.`}
   say(m);
   for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}
-  OPTS=res;SEL=[];CTX={T,o};
-  $('out').innerHTML=CAMPUS.map((c,i)=>card(c,res[i],T,o,i)).join('');
+  OPTS=res;SEL=[];CTX={Ts,o,mode:arrMode?'arr':'dep'};
+  $('out').innerHTML=CAMPUS.map((c,i)=>card(c,res[i],Ts[i],o,i)).join('');
   LAST=res.map(x=>x&&x[0]);
 }
 const later=()=>{clearTimeout(timer);timer=setTimeout(render,250)};
 here.addEventListener('input',later);
-[dt,tm,acc].forEach(e=>e.addEventListener('change',render));
+[dt,tm,acc,$('when')].forEach(e=>e.addEventListener('change',render));
 tm.addEventListener('input',later);
 $('f').addEventListener('submit',e=>{e.preventDefault();render()});
 $('later').addEventListener('click',()=>{const [h,m]=tm.value.split(':').map(Number),t=(h*60+m+30)%1440;tm.value=`${pad(Math.floor(t/60))}:${pad(t%60)}`;render()});
@@ -460,7 +493,7 @@ $('out').addEventListener('click',e=>{
     // switch this campus card to another route option
     const ci=+ob.dataset.c,k=+ob.dataset.k;if((SEL[ci]||0)===k)return;
     SEL[ci]=k;LAST[ci]=OPTS[ci][k];MAPS[ci]?.remove();delete MAPS[ci];
-    $('card'+ci).outerHTML=card(CAMPUS[ci],OPTS[ci],CTX.T,CTX.o,ci);
+    $('card'+ci).outerHTML=card(CAMPUS[ci],OPTS[ci],CTX.Ts[ci],CTX.o,ci);
     $('card'+ci).querySelector(`.optbtn[data-k="${k}"]`)?.focus();
     return;
   }
