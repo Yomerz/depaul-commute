@@ -43,6 +43,7 @@ form .wide{grid-column:1/-1}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1 1 220px}
 label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
 select,input{width:100%;min-height:46px;font:inherit;font-size:16px;border:0;border-radius:6px;padding:8px 10px;background:#fff;color:#111}
+input:disabled{background:rgba(255,255,255,.55);color:#333;-webkit-text-fill-color:#333;opacity:1;cursor:not-allowed}
 button{min-height:46px;font:inherit;font-size:15px;font-weight:700;border:0;border-radius:6px;padding:0 16px;background:#ffd23f;color:#111;cursor:pointer;white-space:nowrap}
 button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px rgba(255,255,255,.7)}
 select:focus-visible,input:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
@@ -119,7 +120,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
       <div id="stopBox" hidden><label for="sq">Start from a stop or station</label><div class="combo"><input id="sq" type="search" role="combobox" aria-expanded="false" aria-controls="sl" aria-autocomplete="list" autocomplete="off" placeholder="Search CTA, Metra and Pace stops, like Naperville or Belmont"><ul id="sl" role="listbox" hidden></ul></div></div>
     </div>
     <div class="day"><label for="dt">Day</label><input id="dt" type="date"></div>
-    <div class="whenbox"><label for="tm">Time</label><div class="when"><select id="when" aria-label="Leave at or arrive by"><option value="dep">Leave at</option><option value="arr">Arrive by</option></select><input id="tm" type="time"></div></div>
+    <div class="whenbox"><label for="tm">Time</label><div class="when"><select id="when" aria-label="Leave now, leave at or arrive by"><option value="now">Leave now</option><option value="dep">Leave at</option><option value="arr">Arrive by</option></select><input id="tm" type="time"></div></div>
     <div class="acc"><label for="acc">Getting to the first stop</label><select id="acc"><option value="auto">Walk, or drive if it's far</option><option value="walk">Walk only</option><option value="drive">Drive or get dropped off</option></select></div>
     <div class="wide"><button type="submit" id="run" class="run">Find routes</button></div>
   </form>
@@ -134,7 +135,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 12</p></section>
+</div><p class="ver" id="ver">Version 13</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -420,11 +421,18 @@ const here=$('here'),dt=$('dt'),tm=$('tm'),acc=$('acc');
 let saved={};try{saved=JSON.parse(localStorage.getItem('depaul-trip')||'{}')}catch(e){}
 const store=()=>{try{localStorage.setItem('depaul-trip',JSON.stringify(saved))}catch(e){}};
 const pad=n=>String(n).padStart(2,'0');
-const now=new Date();dt.value=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;tm.value=`${pad(now.getHours())}:${pad(now.getMinutes())}`;
+// "Leave now": day and time follow the clock and can't be edited
+const setNow=()=>{const n=new Date();dt.value=`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`;tm.value=`${pad(n.getHours())}:${pad(n.getMinutes())}`};
+const syncWhen=()=>{const isNow=$('when').value==='now';dt.disabled=tm.disabled=isNow;if(isNow)setNow()};
+setNow();
 here.value=saved.home?.q??saved.last??'';
 let mode='loc',sel=null,act=-1,hits=[];
 if(saved.acc)acc.value=saved.acc;
 if(saved.when)$('when').value=saved.when;
+syncWhen();
+$('when').addEventListener('change',syncWhen);
+// keep the locked clock current while the page stays open
+setInterval(()=>{if($('when').value==='now')setNow()},20000);
 $('home').hidden=!saved.home;
 
 let timer;
@@ -434,6 +442,7 @@ function render(){
   if(mode==='stop'&&!sel){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say('Search for a stop or station above and pick it from the list.');return}
   const o=mode==='stop'?{lat:sel.lat,lon:sel.lon,label:sel.name,stops:sel.stops}:locate(here.value);
   if(!o){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say(here.value.trim()?'I couldn’t place that. Try a station name (like Naperville or Davis), a Chicago address (1200 W Belmont), cross streets (Belmont & Western) or coordinates.':'Tap Use my location, or type where you are.');return}
+  syncWhen();
   const [y,mo,d]=dt.value.split('-').map(Number),day=new Date(y,mo-1,d),wd=(day.getDay()+6)%7,date=y*10000+mo*100+d;
   const [h,mi]=(tm.value||'08:00').split(':').map(Number),T=h*60+mi;
   const {A,stale}=services(date,wd);
@@ -475,7 +484,7 @@ $('f').addEventListener('submit',e=>{
   }else{scrollAfter=innerWidth<=760&&(mode==='stop'||!!locate(here.value));render()}
 });
 let scrollAfter=false;
-$('later').addEventListener('click',()=>{const [h,m]=tm.value.split(':').map(Number),t=(h*60+m+30)%1440;tm.value=`${pad(Math.floor(t/60))}:${pad(t%60)}`;render()});
+$('later').addEventListener('click',()=>{if($('when').value==='now'){$('when').value='dep';syncWhen()}const [h,m]=tm.value.split(':').map(Number),t=(h*60+m+30)%1440;tm.value=`${pad(Math.floor(t/60))}:${pad(t%60)}`;render()});
 $('sethome').addEventListener('click',()=>{if(mode==='stop'){if(!sel)return say('Pick a stop first, then save it.');saved.home={stop:sel.key}}else{if(!locate(here.value))return say('Type or find your home location first, then save it.');saved.home={q:here.value}}store();$('home').hidden=false;say('Saved as home. Next time the planner opens straight to your trip from home.')});
 $('home').addEventListener('click',()=>{const h=saved.home;if(!h)return;if(h.stop&&GK.get(h.stop)){choose(GK.get(h.stop))}else if(h.q){setMode('loc');here.value=h.q;render()}});
 $('gps').addEventListener('click',()=>{
