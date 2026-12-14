@@ -119,8 +119,8 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
       <div id="locBox"><label for="here">Where are you?</label><div class="row"><input id="here" type="text" autocomplete="off" placeholder="Address, cross streets or coordinates"><button type="button" id="gps">Use my location</button></div></div>
       <div id="stopBox" hidden><label for="sq">Start from a stop or station</label><div class="combo"><input id="sq" type="search" role="combobox" aria-expanded="false" aria-controls="sl" aria-autocomplete="list" autocomplete="off" placeholder="Search CTA, Metra and Pace stops, like Naperville or Belmont"><ul id="sl" role="listbox" hidden></ul></div></div>
     </div>
-    <div class="day"><label for="dt">Day</label><input id="dt" type="date"></div>
     <div class="whenbox"><label for="tm">Time</label><div class="when"><select id="when" aria-label="Leave now, leave at or arrive by"><option value="now">Leave now</option><option value="dep">Leave at</option><option value="arr">Arrive by</option></select><input id="tm" type="time"></div></div>
+    <div class="day"><label for="dt">Day</label><input id="dt" type="date"></div>
     <div class="acc"><label for="acc">Getting to the first stop</label><select id="acc"><option value="auto">Walk, or drive if it's far</option><option value="walk">Walk only</option><option value="drive">Drive or get dropped off</option></select></div>
     <div class="wide"><button type="submit" id="run" class="run">Find routes</button></div>
   </form>
@@ -135,7 +135,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 13</p></section>
+</div><p class="ver" id="ver">Version 14</p></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
