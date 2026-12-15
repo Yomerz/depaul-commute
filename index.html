@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="20">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 20 -->
+<meta name="app-build" content="21">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 21 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -147,9 +147,9 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
 <section class="info band"><div class="wrap">
   <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. For trips today, CTA trains and buses leaving within the next 90 minutes also show live arrival times from CTA Train Tracker and Bus Tracker, updated every 30 seconds. Metra and Pace show scheduled times only.</p></div>
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
-  <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer. Addresses outside Chicago's street grid are looked up with OpenStreetMap search (&copy; OpenStreetMap contributors) when you tap Find routes.</p></div>
+  <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph on local streets and 50 mph for longer drives, plus 5 minutes to park. Starting points more than about 50 miles from any Metra or 'L' station are outside the planner's area. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer. Addresses outside Chicago's street grid are looked up with OpenStreetMap search (&copy; OpenStreetMap contributors) when you tap Find routes.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 7.6</p></section>
+</div><p class="ver" id="ver">Version 7.7</p></section>
 <div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -190,7 +190,8 @@ const CAMPUS=[
 ];
 const hav=(a1,o1,a2,o2)=>{const r=Math.PI/180,x=(o2-o1)*r*Math.cos((a1+a2)/2*r),y=(a2-a1)*r;return 6371000*Math.hypot(x,y)};
 const walkMin=d=>d*1.3/80;
-const driveMin=d=>d*1.35/670+5;
+// driving: roads are about 1.35x the straight line; about 25 mph for the first 12 km of road, then highway speed (about 50 mph), plus 5 min to park
+const driveMin=d=>{const km=d*1.35/1000;return Math.min(km,12)*1.5+Math.max(0,km-12)*0.75+5};
 const fmt=m=>{m=((Math.round(m)%1440)+1440)%1440;let h=Math.floor(m/60),mm=m%60,ap=h<12?'am':'pm';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')} ${ap}`};
 const say=t=>{$('msg').textContent=t};
 
@@ -227,6 +228,9 @@ function lb(a,x){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<x)
 
 // How much longer a simpler trip may take: each change of vehicle avoided is worth this many minutes,
 // and each walk between two different stops during a change costs a few more, so newcomers get the plainest route
+// starting points farther than this (in a straight line) from every Metra or 'L' station are outside the planner's area
+// (Rockford, Ottawa and Kankakee are inside it, with a drive to a station; Champaign, Peoria and Springfield are not)
+const OUT_OF_AREA_M=80000;
 const CHANGE_COST=20,XFER_WALK_COST=6,MAX_RIDES=4,XFER_WALK_M=350;
 // address of the live-times relay (live-worker.js on Cloudflare); empty turns live times off
 const LIVE_URL='https://depaul-live.depaul-commute.workers.dev';
@@ -435,7 +439,9 @@ function locate(q){
   const gc=GEO[q.toLowerCase()];if(gc)return {lat:gc.lat,lon:gc.lon,label:gc.label};
   const n=q.toLowerCase().replace(/\s+(station|stop)$/,'');
   let best=null,bs=-1;
-  for(let s=0;s<N;s++){const nm=D.stops[s][0].toLowerCase();let sc=nm===n?3:nm.startsWith(n)?2:nm.includes(n)&&n.length>3?1:0;if(!sc)continue;sc=sc*10-MODE[s];if(sc>bs){bs=sc;best=s}}
+  // a partial name only counts for train stations ("Orland Park" -> Orland Park 179th); a partial bus-stop name
+  // like "69th Street & Peoria" for "Peoria" is left to the address lookup, which finds the town instead
+  for(let s=0;s<N;s++){const nm=D.stops[s][0].toLowerCase();let sc=nm===n?3:MODE[s]>1?0:nm.startsWith(n)?2:nm.includes(n)&&n.length>3?1:0;if(!sc)continue;sc=sc*10-MODE[s];if(sc>bs){bs=sc;best=s}}
   if(best!=null)return {lat:LAT[best],lon:LON[best],label:D.stops[best][0]};
   return null;
 }
@@ -446,17 +452,28 @@ const store=()=>{try{localStorage.setItem('depaul-trip',JSON.stringify(saved))}c
 // Addresses: Chicago grid addresses, cross streets and coordinates are placed right here (addrOf).
 // Anything else (like 25 N Main St, Wheaton) is looked up with OpenStreetMap's search (Nominatim), only when
 // Find routes is tapped, never while typing, and the answer is remembered on this device.
-const GEO=saved.geo||{};
+// Two steps: first the whole state, kept only if the answer is a town or neighbourhood (Rockford, Galena, Wicker Park);
+// otherwise the Chicago area only, so a street address (2320 N Kenmore, Main St) is the local one, not one in another state.
+// (Remembered answers from before 7.7, saved.geo, could be a same-named Chicago street, so they are not reused.)
+const GEO=saved.geo2||{};delete saved.geo;
 const addrOf=q=>/^(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)$/.test(q.trim())||!!grid(q.trim());
 const looksAddr=q=>/^\d+[a-z]?\s+\S/i.test(q.trim())||q.includes(',');
+const NOM='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=';
+const PLACE=new Set(['city','town','village','hamlet','municipality','county','township','suburb','neighbourhood','quarter','borough','city_district']);
+const nomFirst=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status);return (await r.json())[0]};
 async function geocode(q){
-  const k=q.trim().toLowerCase();if(GEO[k])return GEO[k];
-  const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&bounded=1&viewbox=-88.95,42.7,-87.0,41.15&q='+encodeURIComponent(q.trim()));
-  if(!r.ok)throw new Error(r.status);
-  const p=(await r.json())[0];if(!p)return null;
-  GEO[k]={lat:+p.lat,lon:+p.lon,label:q.trim()};
+  const s=q.trim(),k=s.toLowerCase();if(GEO[k])return GEO[k];
+  const st=await nomFirst(NOM+encodeURIComponent(/\b(il|illinois)\b/i.test(s)?s:s+', Illinois'));
+  const inIL=st&&/Illinois/.test(st.display_name);
+  let p=inIL&&PLACE.has(st.addresstype)?st:null;
+  if(!p){
+    await new Promise(r=>setTimeout(r,1100)); // OpenStreetMap allows one search a second
+    p=await nomFirst(NOM+encodeURIComponent(s)+'&bounded=1&viewbox=-88.95,42.7,-87.0,41.15')||(inIL?st:null);
+  }
+  if(!p)return null;
+  GEO[k]={lat:+p.lat,lon:+p.lon,label:s};
   const ks=Object.keys(GEO);if(ks.length>25)delete GEO[ks[0]];
-  saved.geo=GEO;store();return GEO[k];
+  saved.geo2=GEO;store();return GEO[k];
 }
 const pad=n=>String(n).padStart(2,'0');
 // "Leave now": day and time follow the clock and can't be edited
@@ -513,11 +530,16 @@ function render(){
   // not something the planner can place itself: look the address up, then plan once it's found
   if(!o&&here.value.trim().length>3){
     const q=here.value.trim();say('Looking up that address…');
-    geocode(q).then(r=>{if(r&&here.value.trim()===q)render();else if(!r){$('out').innerHTML='';say(`I couldn’t find “${q}” in the Chicago area. Try adding the town (like 25 N Main St, Wheaton), cross streets (Belmont & Western) or a nearby station name.`)}})
+    geocode(q).then(r=>{if(r&&here.value.trim()===q)render();else if(!r){$('out').innerHTML='';say(`I couldn’t find “${q}” in Illinois. Try adding the town (like 25 N Main St, Wheaton), cross streets (Belmont & Western) or a nearby station name.`)}})
       .catch(()=>say('Couldn’t look up that address right now. Check your connection, or type cross streets (like Belmont & Western) or a station name.'));
     return;
   }
   if(!o){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say(here.value.trim()?'I couldn’t place that. Try a station name (like Naperville or Davis), a Chicago address (1200 W Belmont), cross streets (Belmont & Western) or coordinates.':'Tap Use my location, or type where you are.');return}
+  // far outside the Metra area (Springfield, Champaign): no believable trip, so say so and point to a station
+  if(!o.stops){
+    let ns=-1,nd=Infinity;for(const s of RAIL){const dd=hav(o.lat,o.lon,LAT[s],LON[s]);if(dd<nd){nd=dd;ns=s}}
+    if(nd>OUT_OF_AREA_M){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say(`${o.label} is about ${Math.round(nd/1609)} miles from the nearest Metra or ’L’ station, too far for this planner, which covers Chicago and its suburbs. If you’ll drive in, type the station you’d head for, like ${sname(ns)}, and plan from there.`);return}
+  }
   syncWhen();
   const [y,mo,d]=dt.value.split('-').map(Number),day=new Date(y,mo-1,d),wd=(day.getDay()+6)%7,date=y*10000+mo*100+d;
   const [h,mi]=(tm.value||'08:00').split(':').map(Number),T=h*60+mi;
