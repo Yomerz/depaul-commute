@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="22">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 22 -->
+<meta name="app-build" content="23">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 23 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -157,7 +157,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph on local streets and 50 mph for longer drives, plus 5 minutes to park. Starting points more than about 50 miles from any Metra or 'L' station are outside the planner's area. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer. Addresses outside Chicago's street grid are looked up with OpenStreetMap search (&copy; OpenStreetMap contributors) when you tap Find routes.</p></div>
   <div><h3>Getting home</h3><p>Tap Getting Home, pick the campus you're leaving from and type your home address (or tap To home if you've saved one). The trip starts with a walk from campus to the nearest stops and ends with a walk home, or, if home is far from a stop, a drive from a Metra or 'L' station, whether that's your own car or someone picking you up.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 7.8</p></section>
+</div><p class="ver" id="ver">Version 7.9</p></section>
 <div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -484,8 +484,9 @@ const store=()=>{try{localStorage.setItem('depaul-trip',JSON.stringify(saved))}c
 // Find routes is tapped, never while typing, and the answer is remembered on this device.
 // Two steps: first the whole state, kept only if the answer is a town or neighbourhood (Rockford, Galena, Wicker Park);
 // otherwise the Chicago area only, so a street address (2320 N Kenmore, Main St) is the local one, not one in another state.
-// (Remembered answers from before 7.7, saved.geo, could be a same-named Chicago street, so they are not reused.)
-const GEO=saved.geo2||{};delete saved.geo;
+// (Remembered answers from older versions, saved.geo and saved.geo2, could be a same-named Chicago street
+// or the middle of an airfield, so they are not reused.)
+const GEO=saved.geo3||{};delete saved.geo;delete saved.geo2;
 const addrOf=q=>/^(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)$/.test(q.trim())||!!grid(q.trim());
 const looksAddr=q=>/^\d+[a-z]?\s+\S/i.test(q.trim())||q.includes(',');
 const NOM='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=';
@@ -495,15 +496,24 @@ async function geocode(q){
   const s=q.trim(),k=s.toLowerCase();if(GEO[k])return GEO[k];
   const st=await nomFirst(NOM+encodeURIComponent(/\b(il|illinois)\b/i.test(s)?s:s+', Illinois'));
   const inIL=st&&/Illinois/.test(st.display_name);
-  let p=inIL&&PLACE.has(st.addresstype)?st:null;
+  // a town, neighbourhood or airport by name is taken from the statewide search
+  let p=inIL&&(PLACE.has(st.addresstype)||st.category==='aeroway')?st:null;
   if(!p){
     await new Promise(r=>setTimeout(r,1100)); // OpenStreetMap allows one search a second
     p=await nomFirst(NOM+encodeURIComponent(s)+'&bounded=1&viewbox=-88.95,42.7,-87.0,41.15')||(inIL?st:null);
   }
   if(!p)return null;
-  GEO[k]={lat:+p.lat,lon:+p.lon,label:s};
+  let lat=+p.lat,lon=+p.lon,label=s;
+  // an airport's point is in the middle of the airfield, far from the terminals: use the airport's own
+  // train station instead ('L' first, so O'Hare is the Blue Line terminal, Midway the Orange Line)
+  if(p.category==='aeroway'||p.type==='aerodrome'||p.addresstype==='aeroway'){
+    const best=m=>{let bs=-1,bd=5000;for(const st of RAIL)if(m==null||MODE[st]===m){const d=hav(lat,lon,LAT[st],LON[st]);if(d<bd){bd=d;bs=st}}return bs};
+    const st=best(1)>=0?best(1):best(null);
+    if(st>=0){lat=LAT[st];lon=LON[st];label=`${s} (${sname(st)})`}
+  }
+  GEO[k]={lat,lon,label};
   const ks=Object.keys(GEO);if(ks.length>25)delete GEO[ks[0]];
-  saved.geo2=GEO;store();return GEO[k];
+  saved.geo3=GEO;store();return GEO[k];
 }
 const pad=n=>String(n).padStart(2,'0');
 // "Leave now": day and time follow the clock and can't be edited
