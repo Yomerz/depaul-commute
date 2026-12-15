@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="18">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 18 -->
+<meta name="app-build" content="19">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 19 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -74,6 +74,11 @@ article h2{margin:0;font-size:22px;font-weight:800;font-stretch:112%;line-height
 .upd .x{background:transparent;color:#fff;font-size:22px;padding:0 10px}
 #out.stale article{opacity:.45;transition:opacity .2s}
 .simple{margin:-6px 0 14px;font-weight:700;font-size:15px}
+.live{display:block;margin-top:4px;font-size:13px;font-weight:600}
+.live::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#1a9b4b;margin-right:6px;vertical-align:1px;animation:livedot 2s ease-in-out infinite}
+.live.off{font-weight:400;opacity:.75}.live.off::before{background:#999;animation:none}
+@keyframes livedot{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.live::before{animation:none}}
 .opts{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 16px}
 .opts button{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:52px;padding:6px 14px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line);white-space:normal;text-align:left;line-height:1.25}
 @media (hover:hover){.opts button:hover{box-shadow:inset 0 0 0 2px var(--mute)}}
@@ -139,11 +144,11 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
 <main class="band"><div class="wrap" id="out"><p class="empty" id="prog"><progress id="pb" max="1" value="0"></progress></p></div></main>
 
 <section class="info band"><div class="wrap">
-  <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. Delays aren't included, so use live directions to check before you go.</p></div>
+  <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. For trips today, CTA trains and buses leaving within the next 90 minutes also show live arrival times from CTA Train Tracker and Bus Tracker, updated every 30 seconds. Metra and Pace show scheduled times only.</p></div>
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph plus 5 minutes to park. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 7.4</p></section>
+</div><p class="ver" id="ver">Version 7.5</p></section>
 <div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -222,6 +227,8 @@ function lb(a,x){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<x)
 // How much longer a simpler trip may take: each change of vehicle avoided is worth this many minutes,
 // and each walk between two different stops during a change costs a few more, so newcomers get the plainest route
 const CHANGE_COST=20,XFER_WALK_COST=6,MAX_RIDES=4,XFER_WALK_M=350;
+// address of the live-times relay (live-worker.js on Cloudflare); empty turns live times off
+const LIVE_URL='https://depaul-live.depaul-commute.workers.dev';
 function findTrip(p,i,b,svc,T){
   let bk=-1,bd=Infinity;
   for(let k=lb(p.t,b-p.mo[i]);k<p.t.length;k++){const st=p.t[k];if(st+p.mi[i]>=bd||st>T+360)break;if(!svc[p.v[k]])continue;const dep=st+p.o[p.x[k]][i];if(dep>=b&&dep<bd){bd=dep;bk=k}}
@@ -293,7 +300,7 @@ function plan(o,T,svc,acc){
       if(c.k==='walk'){walks++;legs.push({pts:[P(c.from),P(c.to)],type:'walk',t:c.t,at:realR(c.kk,c.from),text:`Walk to ${sname(c.to)} to change`});continue}
       const w=c.dep-realA(c.kk-1,c.from);if(w>0.5)legs.push({type:'wait',t:w,at:realA(c.kk-1,c.from)});
       const p=D.patterns[c.p];
-      legs.push({pts:p.s.slice(c.i,c.j+1).map(P),stop:P(c.from),type:'ride',r:p.r,to:D.stops[c.to][0],from:D.stops[c.from][0],head:D.stops[p.s[p.s.length-1]][0],n:c.j-c.i,t:realR(c.kk,c.to)-c.dep,at:c.dep,end:realR(c.kk,c.to)});
+      legs.push({pts:p.s.slice(c.i,c.j+1).map(P),stop:P(c.from),fs:c.from,type:'ride',r:p.r,to:D.stops[c.to][0],from:D.stops[c.from][0],head:D.stops[p.s[p.s.length-1]][0],n:c.j-c.i,t:realR(c.kk,c.to)-c.dep,at:c.dep,end:realR(c.kk,c.to)});
     }
     legs.push({pts:[P(x.s),CP],type:'walk',t:x.w,at:x.k?realR(x.k,x.s):realA(0,x.s),text:fin});
     // merge back-to-back walks
@@ -369,11 +376,14 @@ function card(c,opts,T,o,ci){
   if(!r)return `<article><h2>${c.name}</h2><p class="addr">${esc(c.addr)}</p><p>No scheduled trip found in the next few hours. Try a later time, or driving to a station.</p>${go}</article>`;
   const seg=r.legs.map(l=>{if(!(l.t>0))return '';if(l.type==='ride'){const ri=rinfo(l.r);return `<i style="flex:${l.t};background:${ri.c}"></i>`}return `<i class="${l.type==='wait'?'wait':'walk'}" style="flex:${l.t}"></i>`}).join('');
   const sum=k=>Math.round(r.legs.filter(l=>k.includes(l.type)).reduce((a,l)=>a+l.t,0));
+  const nowD=new Date(),nowM=nowD.getHours()*60+nowD.getMinutes();
   const items=r.legs.map(l=>{
     if(l.type==='wait')return '';
+    // live times for CTA legs leaving today within the next 90 minutes (filled in by liveTick)
+    const live=l.type==='ride'&&LIVE_URL&&CTX.today&&D.routes[l.r][0]==='cta'&&l.at>=nowM-5&&l.at<=nowM+90?`<span class="live" data-s="${l.fs}" data-r="${l.r}" aria-live="polite">Checking live times…</span>`:'';
     if(l.type==='walk'||l.type==='drive')return `<li class="w"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong>${esc(l.text)}</strong><small>${l.start&&l.t<0.5?'':`${Math.max(1,Math.round(l.t))} min ${l.type==='drive'?'drive':'walk'}`}</small></div></li>`;
     const ri=rinfo(l.r);
-    return `<li style="--c:${ri.c}"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong><span class="pill" style="background:${ri.c};color:${ri.fg}">${esc(ri.pill)}</span>${esc(ri.name?ri.name+' ':'')}toward ${esc(l.head)}</strong><small>From ${esc(l.from)} · ${l.n} stop${l.n>1?'s':''} · ${Math.round(l.t)} min · get off at ${esc(l.to)} (${fmt(l.end)})</small></div></li>`;
+    return `<li style="--c:${ri.c}"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong><span class="pill" style="background:${ri.c};color:${ri.fg}">${esc(ri.pill)}</span>${esc(ri.name?ri.name+' ':'')}toward ${esc(l.head)}</strong><small>From ${esc(l.from)} · ${l.n} stop${l.n>1?'s':''} · ${Math.round(l.t)} min · get off at ${esc(l.to)} (${fmt(l.end)})</small>${live}</div></li>`;
   }).join('');
   const end=r.legs.reduce((a,l)=>a,0);
   return `<article id="card${ci}">
@@ -444,6 +454,36 @@ syncWhen();
 $('when').addEventListener('change',syncWhen);
 // keep the locked clock current while the page stays open
 setInterval(()=>{if($('when').value==='now')setNow()},20000);
+// Live times: CTA Train Tracker and Bus Tracker, through a small relay that keeps the API keys private (live-worker.js).
+// live-ids.json gives, for each stop in transit.json, its CTA platform or bus stop ID. Refreshes every 30 seconds while visible.
+const TRAIN_RT={'Red Line':'Red','Blue Line':'Blue','Brown Line':'Brn','Green Line':'G','Orange Line':'Org','Purple Line':'P','Pink Line':'Pink','Yellow Line':'Y'};
+let LIDS=null,liveBusy=false;
+const liveIds=()=>LIDS||(LIDS=fetch('live-ids.json').then(r=>r.json()).then(j=>j.n===N?j.ids:[]).catch(()=>{LIDS=null;return []}));
+async function liveTick(){
+  if(!LIVE_URL||liveBusy||document.visibilityState==='hidden'||!$('out').querySelector('.live'))return;
+  liveBusy=true;
+  try{
+    const ids=await liveIds(),q={t:new Set,b:new Set},idOf=el=>ids[+el.dataset.s]||'';
+    for(const el of $('out').querySelectorAll('.live')){const id=idOf(el);if(id[0]==='t'||id[0]==='b')q[id[0]].add(id.slice(1));else el.remove()}
+    if(!q.t.size&&!q.b.size)return;
+    let j=null;
+    try{const r=await fetch(`${LIVE_URL}/live?t=${[...q.t].join(',')}&b=${[...q.b].join(',')}`,{cache:'no-store'});if(r.ok)j=await r.json()}catch(e){}
+    const at=new Date(),stamp=at.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    // cards may have been redrawn while waiting: fill in whatever live lines are on screen now
+    for(const el of $('out').querySelectorAll('.live')){
+      const id=idOf(el),k=id[0],list=j&&j[k]&&j[k][id.slice(1)];
+      const [ag,sh,lg]=D.routes[+el.dataset.r],rt=k==='t'?TRAIN_RT[lg]:sh,what=k==='t'?'trains':'buses';
+      if(!list){el.textContent='Live times aren’t available right now.';el.classList.add('off');continue}
+      const a=list.filter(p=>p.rt===rt&&p.m>-1).sort((x,y)=>x.m-y.m).slice(0,3);
+      el.classList.remove('off');el.title=`Updated ${stamp}`;
+      if(!a.length){el.textContent=`Live: no ${what} on this route reported right now.`;continue}
+      const same=a.every(p=>p.dest===a[0].dest);
+      el.textContent='Live: '+a.map(p=>(p.m<1?'due':`${Math.round(p.m)} min`)+(same?'':` to ${p.dest}`)+(p.dly?' (delayed)':'')).join(', ')+(same?` · to ${a[0].dest}`:'')+(a.every(p=>p.sch)?' (scheduled, not tracked)':'');
+    }
+  }finally{liveBusy=false}
+}
+setInterval(liveTick,30000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')liveTick()});
 $('home').hidden=!saved.home;
 
 let timer;
@@ -474,9 +514,11 @@ function render(){
   if(arrMode){const lb=CAMPUS.map((c,i)=>res[i]?`${fmt(Ts[i])} for ${i===0?'the Loop':'Lincoln Park'}`:null).filter(Boolean);m+=lb.length?` To arrive by ${fmt(T)}, leave by ${lb.join(', or ')}.`:` No scheduled trip arrives by ${fmt(T)}. Try a later time${walkOnly?', or allow driving to a station under Getting to the first stop':''}.`}
   say(m);
   for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}
-  OPTS=res;SEL=[];CTX={Ts,o,mode:arrMode?'arr':'dep'};
+  const now=new Date(),today=y===now.getFullYear()&&mo===now.getMonth()+1&&d===now.getDate();
+  OPTS=res;SEL=[];CTX={Ts,o,mode:arrMode?'arr':'dep',today};
   $('out').innerHTML=CAMPUS.map((c,i)=>card(c,res[i],Ts[i],o,i)).join('');
   LAST=res.map(x=>x&&x[0]);
+  liveTick();
   if(scrollAfter){scrollAfter=false;$('out').scrollIntoView({behavior:'smooth',block:'start'})}
 }
 // Searches only run from Find routes. Changing anything else just updates the form;
@@ -553,7 +595,7 @@ $('out').addEventListener('click',e=>{
     // switch this campus card to another route option
     const ci=+ob.dataset.c,k=+ob.dataset.k;if((SEL[ci]||0)===k)return;
     SEL[ci]=k;LAST[ci]=OPTS[ci][k];MAPS[ci]?.remove();delete MAPS[ci];
-    $('card'+ci).outerHTML=card(CAMPUS[ci],OPTS[ci],CTX.Ts[ci],CTX.o,ci);
+    $('card'+ci).outerHTML=card(CAMPUS[ci],OPTS[ci],CTX.Ts[ci],CTX.o,ci);liveTick();
     $('card'+ci).querySelector(`.optbtn[data-k="${k}"]`)?.focus();
     return;
   }
