@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="21">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 21 -->
+<meta name="app-build" content="22">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 22 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -53,6 +53,8 @@ select:focus-visible,input:focus-visible,a:focus-visible,button:focus-visible{ou
 .seg{display:inline-flex;gap:4px;padding:4px;border-radius:8px;background:rgba(255,255,255,.16);margin-bottom:12px}
 .seg button{background:transparent;color:#fff;min-height:42px;padding:0 14px}
 .seg button[aria-pressed=true]{background:#fff;color:#111}
+.seg.dir{margin:18px 0 0}.seg.dir button{font-size:16px;padding:0 18px}
+#campBox .seg{margin-bottom:0}
 .combo{position:relative}
 #sl{position:absolute;left:0;right:0;top:100%;z-index:5;list-style:none;margin:4px 0 0;padding:4px;background:#fff;color:#111;border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.28);max-height:min(360px,55vh);overflow:auto}
 #sl li{display:block;min-height:44px;padding:8px 10px;border-radius:4px;cursor:pointer}
@@ -125,17 +127,22 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
 </head>
 <body>
 <header class="band"><div class="wrap">
-  <h1>Get to DePaul</h1>
-  <p>The simplest scheduled route, with as few changes as possible, to the Loop and Lincoln Park campuses from anywhere in Chicagoland, on CTA trains and buses, Metra and Pace.</p>
+  <h1 id="h1">Get to DePaul</h1>
+  <p id="lede">The simplest scheduled route, with as few changes as possible, to the Loop and Lincoln Park campuses from anywhere in Chicagoland, on CTA trains and buses, Metra and Pace.</p>
+  <div class="seg dir" role="group" aria-label="Which way"><button type="button" id="dTo" aria-pressed="true">To DePaul</button><button type="button" id="dHome" aria-pressed="false">Getting Home</button></div>
   <form id="f">
+    <div class="wide" id="campBox" hidden>
+      <label>Leaving from</label>
+      <div class="seg" role="group" aria-label="Leaving from"><button type="button" id="c0" aria-pressed="true">Loop Campus</button><button type="button" id="c1" aria-pressed="false">Lincoln Park Campus</button></div>
+    </div>
     <div class="wide">
       <div class="seg"><button type="button" id="mLoc" aria-pressed="true">My location</button><button type="button" id="mStop" aria-pressed="false">Choose a stop</button></div>
-      <div id="locBox"><label for="here">Where are you?</label><div class="row"><input id="here" type="text" autocomplete="off" placeholder="Address or cross streets, like 25 N Main St, Wheaton"><button type="button" id="gps">Use my location</button></div></div>
-      <div id="stopBox" hidden><label for="sq">Start from a stop, station or address</label><div class="combo"><input id="sq" type="search" role="combobox" aria-expanded="false" aria-controls="sl" aria-autocomplete="list" autocomplete="off" placeholder="A stop, station or address, like Naperville or 1200 W Belmont"><ul id="sl" role="listbox" hidden></ul></div></div>
+      <div id="locBox"><label for="here" id="hereL">Where are you?</label><div class="row"><input id="here" type="text" autocomplete="off" placeholder="Address or cross streets, like 25 N Main St, Wheaton"><button type="button" id="gps">Use my location</button></div></div>
+      <div id="stopBox" hidden><label for="sq" id="sqL">Start from a stop, station or address</label><div class="combo"><input id="sq" type="search" role="combobox" aria-expanded="false" aria-controls="sl" aria-autocomplete="list" autocomplete="off" placeholder="A stop, station or address, like Naperville or 1200 W Belmont"><ul id="sl" role="listbox" hidden></ul></div></div>
     </div>
     <div class="whenbox"><label for="tm">Time</label><div class="when"><select id="when" aria-label="Leave now, leave at or arrive by"><option value="now">Leave now</option><option value="dep">Leave at</option><option value="arr">Arrive by</option></select><input id="tm" type="time"></div></div>
     <div class="day"><label for="dt">Day</label><input id="dt" type="date"></div>
-    <div class="acc"><label for="acc">Getting to the first stop</label><select id="acc"><option value="auto">Walk, or drive if it's far</option><option value="walk">Walk only</option><option value="drive">Drive or get dropped off</option></select></div>
+    <div class="acc"><label for="acc" id="accL">Getting to the first stop</label><select id="acc"><option value="auto">Walk, or drive if it's far</option><option value="walk">Walk only</option><option value="drive" id="accD">Drive or get dropped off</option></select></div>
     <div class="wide"><button type="submit" id="run" class="run">Find routes</button></div>
   </form>
   <div class="chips"><button type="button" class="ghost" id="home">From home</button><button type="button" class="ghost" id="sethome">Save as home</button><button type="button" class="ghost" id="later">30 min later</button></div>
@@ -148,8 +155,9 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. For trips today, CTA trains and buses leaving within the next 90 minutes also show live arrival times from CTA Train Tracker and Bus Tracker, updated every 30 seconds. Metra and Pace show scheduled times only.</p></div>
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph on local streets and 50 mph for longer drives, plus 5 minutes to park. Starting points more than about 50 miles from any Metra or 'L' station are outside the planner's area. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer. Addresses outside Chicago's street grid are looked up with OpenStreetMap search (&copy; OpenStreetMap contributors) when you tap Find routes.</p></div>
+  <div><h3>Getting home</h3><p>Tap Getting Home, pick the campus you're leaving from and type your home address (or tap To home if you've saved one). The trip starts with a walk from campus to the nearest stops and ends with a walk home, or, if home is far from a stop, a drive from a Metra or 'L' station, whether that's your own car or someone picking you up.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 7.7</p></section>
+</div><p class="ver" id="ver">Version 7.8</p></section>
 <div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -195,7 +203,7 @@ const driveMin=d=>{const km=d*1.35/1000;return Math.min(km,12)*1.5+Math.max(0,km
 const fmt=m=>{m=((Math.round(m)%1440)+1440)%1440;let h=Math.floor(m/60),mm=m%60,ap=h<12?'am':'pm';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')} ${ap}`};
 const say=t=>{$('msg').textContent=t};
 
-let D,N,LAT,LON,SP,RAIL,CELL,CN,MODE;
+let D,N,LAT,LON,SP,RAIL,CELL,CD,MODE;
 const CS=0.005,ck=(a,o)=>Math.floor(a/CS)*100000+Math.floor(o/CS);
 function near(a,o,r){
   const out=[],da=Math.ceil(r/555)+1,dO=Math.ceil(r/410)+1,ca=Math.floor(a/CS),co=Math.floor(o/CS);
@@ -212,7 +220,27 @@ function setup(){
   });
   RAIL=[];for(let s=0;s<N;s++)if(MODE[s]<=1)RAIL.push(s);
   buildGroups();
-  CN=CAMPUS.map(c=>new Map(near(c.lat,c.lon,1500).map(([s,d])=>[s,walkMin(d)])));
+  // the campuses as trip ends: the stops within a 20-minute walk, and the walk from each
+  CD=CAMPUS.map(c=>({...c,fin:`Walk to ${c.addr.split(',')[0]}`,eg:near(c.lat,c.lon,1500).map(([s,d])=>[s,{t:walkMin(d),m:'walk',x:0}])}));
+}
+// Getting Home: the trip end is home (o), reached on foot from a nearby stop, or by car from a station
+// (driving yourself, or being picked up) when acc allows it, mirroring how the trip in starts
+function homeDest(o,acc){
+  const eg=[],label=o.label;
+  if(o.stops)for(const s of o.stops)eg.push([s,{t:0,m:'walk',x:0}]);
+  else{
+    let walkable=near(o.lat,o.lon,2000).map(([s,d])=>[s,walkMin(d)]).filter(x=>x[1]<=25);
+    if(!walkable.length&&acc==='walk')walkable=near(o.lat,o.lon,3500).map(([s,d])=>[s,walkMin(d)]).filter(x=>x[1]<=50);
+    if(acc!=='drive')for(const [s,w] of walkable)eg.push([s,{t:w,m:'walk',x:0}]);
+    const closest=walkable.reduce((m,x)=>Math.min(m,x[1]),Infinity);
+    const ds=RAIL.map(s=>[s,hav(o.lat,o.lon,LAT[s],LON[s])]).sort((a,b)=>a[1]-b[1]);
+    if(acc==='drive'||(acc==='auto'&&(closest>15||walkMin(ds[0][1])>15))){
+      const metra3=new Set(ds.filter(([s])=>MODE[s]===0).slice(0,3).map(x=>x[0]));
+      // a minute in the car counts as 1.5 when comparing, as on the way in
+      for(const [s,d] of ds){const dm=driveMin(d);if(dm<=25||metra3.has(s))eg.push([s,{t:dm,m:'drive',x:dm*0.5}])}
+    }
+  }
+  return {eg,name:'Home',arrive:label,addr:label,q:`${o.lat.toFixed(5)},${o.lon.toFixed(5)}`,lat:o.lat,lon:o.lon,fin:`Walk to ${label}`,finDrive:st=>`Drive or get picked up at ${st}, to ${label}`};
 }
 function services(date,wd){
   const A=new Uint8Array(D.services.length),per={},stale=[];
@@ -239,7 +267,8 @@ function findTrip(p,i,b,svc,T){
   for(let k=lb(p.t,b-p.mo[i]);k<p.t.length;k++){const st=p.t[k];if(st+p.mi[i]>=bd||st>T+360)break;if(!svc[p.v[k]])continue;const dep=st+p.o[p.x[k]][i];if(dep>=b&&dep<bd){bd=dep;bk=k}}
   return [bk,bd];
 }
-function plan(o,T,svc,acc){
+// dests: the trip ends, each with eg = [[stop,{t: minutes to the end, m:'walk'|'drive', x: extra comparison cost}],...]
+function plan(o,T,svc,acc,dests=CD){
   // Round-by-round search: round k holds the best arrivals using exactly k rides.
   // Keys are arrival minutes plus an extra cost (a minute of driving counts as 1.5 minutes); shown times subtract it.
   const INF=Infinity,mk=()=>new Float64Array(N).fill(INF);
@@ -261,8 +290,8 @@ function plan(o,T,svc,acc){
     const metra3=new Set(ds.filter(([s])=>MODE[s]===0).slice(0,3).map(x=>x[0]));
     for(const [s,d] of ds){const dm=driveMin(d);if(dm<=25||metra3.has(s))set0(s,T+dm*1.5,{k:'in',m:'drive',t:dm},dm*0.5)}
   }
-  const cand=CAMPUS.map(c=>{const d=hav(o.lat,o.lon,c.lat,c.lon);return d<4000?[{k:-1,key:T+walkMin(d),w:walkMin(d),e:0}]:[]});
-  const egress=(k,arr,ea,ok)=>{for(let c=0;c<2;c++){let b=null;for(const [s,w] of CN[c]){const v=arr[s];if(v<INF&&(!ok||ok(s))&&(!b||v+w<b.key))b={k,s,w,key:v+w,e:ea[s]}}if(b)cand[c].push(b)}};
+  const cand=dests.map(c=>{const d=hav(o.lat,o.lon,c.lat,c.lon);return d<4000?[{k:-1,key:T+walkMin(d),w:walkMin(d),m:'walk',e:0}]:[]});
+  const egress=(k,arr,ea,ok)=>{dests.forEach((c,ci)=>{let b=null;for(const [s,g] of c.eg){const v=arr[s];if(v<INF&&(!ok||ok(s))){const key=v+g.t+g.x;if(!b||key<b.key)b={k,s,w:g.t,m:g.m,key,e:ea[s]+g.x}}}if(b)cand[ci].push(b)})};
   // starting at, or driving to, a stop that is already near campus: just walk from there
   egress(0,A[0],EA[0],s=>PA[0][s].m!=='walk');
   // stop following trips that are already well past any useful arrival
@@ -294,8 +323,8 @@ function plan(o,T,svc,acc){
   }
   const P=x=>[LAT[x],LON[x]],realA=(k,s)=>A[k][s]-EA[k][s],realR=(k,s)=>R[k][s]-ER[k][s];
   const build=(x,c)=>{
-    const CP=[CAMPUS[c].lat,CAMPUS[c].lon],fin=`Walk to ${CAMPUS[c].addr.split(',')[0]}`;
-    if(x.k<0)return {total:x.key-T,key:x.key,rides:0,walks:0,legs:[{type:'walk',t:x.w,text:fin,at:T,pts:[[o.lat,o.lon],CP]}]};
+    const C=dests[c],CP=[C.lat,C.lon],fin=x.m==='drive'?C.finDrive(sname(x.s)):C.fin,ew=x.m==='walk'?x.w:0;
+    if(x.k<0)return {total:x.key-T,key:x.key,rides:0,walks:0,ew,legs:[{type:'walk',t:x.w,text:fin,at:T,pts:[[o.lat,o.lon],CP]}]};
     const chain=[];let kk=x.k,s=x.s;
     while(kk>0){const r=PR[kk][s];chain.unshift({k:'ride',...r,to:s,kk});s=r.from;kk--;if(kk>0&&PA[kk][s].k==='walk'){const w=PA[kk][s];chain.unshift({k:'walk',from:w.from,to:s,t:w.t,kk});s=w.from}}
     const a=PA[0][s],legs=[];
@@ -307,12 +336,14 @@ function plan(o,T,svc,acc){
       const p=D.patterns[c.p];
       legs.push({pts:p.s.slice(c.i,c.j+1).map(P),stop:P(c.from),fs:c.from,type:'ride',r:p.r,to:D.stops[c.to][0],from:D.stops[c.from][0],head:D.stops[p.s[p.s.length-1]][0],n:c.j-c.i,t:realR(c.kk,c.to)-c.dep,at:c.dep,end:realR(c.kk,c.to)});
     }
-    legs.push({pts:[P(x.s),CP],type:'walk',t:x.w,at:x.k?realR(x.k,x.s):realA(0,x.s),text:fin});
+    // the last stretch (none when the trip ends at a chosen stop)
+    if(x.w>=0.5||x.m==='drive')legs.push({pts:[P(x.s),CP],type:x.m||'walk',t:x.w,at:x.k?realR(x.k,x.s):realA(0,x.s),text:fin});
     // merge back-to-back walks
     const out=[];for(const l of legs){const q=out[out.length-1];if(l.type==='walk'&&q&&q.type==='walk'){q.t+=l.t;q.text=l.text;q.pts=q.pts.concat(l.pts)}else out.push(l)}
-    return {total:x.key-x.e-T,key:x.key,rides:x.k,walks,legs:out,drove};
+    return {total:x.key-x.e-T,key:x.key,rides:x.k,walks,ew,legs:out,drove};
   };
-  const score=r=>r.key+Math.max(0,r.legs[r.legs.length-1].t-10)*0.5+CHANGE_COST*Math.max(0,r.rides-1)+XFER_WALK_COST*r.walks;
+  // a long last walk is hard too: each minute past 10 counts as 1.5 when comparing
+  const score=r=>r.key+Math.max(0,r.ew-10)*0.5+CHANGE_COST*Math.max(0,r.rides-1)+XFER_WALK_COST*r.walks;
   return cand.map((cs,c)=>{
     if(!cs.length)return null;
     const all=cs.map(x=>build(x,c));
@@ -330,13 +361,12 @@ function plan(o,T,svc,acc){
 
 // "Arrive by": find, for each campus, the latest departure whose recommended route still arrives in time.
 // Each guess jumps by however early or late the last guess arrived, then closes in to the minute.
-function arriveBy(o,AR,svc,acc){
-  const cache=new Map,ev=T=>{if(!cache.has(T))cache.set(T,plan(o,T,svc,acc));return cache.get(T)};
-  const arrOf=(T,c)=>{const r=ev(T)[c];return r?T+r[0].total:Infinity};
-  const res=[null,null],Ts=[AR,AR],floor=Math.max(0,AR-300);
+function arriveBy(o,AR,svc,acc,dests=CD){
+  const cache=new Map,ev=T=>{if(!cache.has(T))cache.set(T,plan(o,T,svc,acc,dests));return cache.get(T)};
+  const res=dests.map(()=>null),Ts=dests.map(()=>AR),floor=Math.max(0,AR-300);
   // first guess: a quick depart-now style plan says roughly how long each trip takes
   const g0=ev(Math.max(floor,AR-90));
-  for(let c=0;c<2;c++){
+  for(let c=0;c<dests.length;c++){
     let lo=null,hi=AR+1,T=g0[c]?AR-g0[c][0].total-1:AR-75;
     for(let it=0;it<20;it++){
       T=Math.min(hi-1,Math.max(floor,Math.round(T)));
@@ -386,7 +416,7 @@ function card(c,opts,T,o,ci){
     if(l.type==='wait')return '';
     // live times for CTA legs leaving today within the next 90 minutes (filled in by liveTick)
     const live=l.type==='ride'&&LIVE_URL&&CTX.today&&D.routes[l.r][0]==='cta'&&l.at>=nowM-5&&l.at<=nowM+90?`<span class="live" data-s="${l.fs}" data-r="${l.r}" aria-live="polite">Checking live times…</span>`:'';
-    if(l.type==='walk'||l.type==='drive')return `<li class="w"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong>${esc(l.text)}</strong><small>${l.start&&l.t<0.5?'':`${Math.max(1,Math.round(l.t))} min ${l.type==='drive'?'drive':'walk'}`}</small></div></li>`;
+    if(l.type==='walk'||l.type==='drive')return `<li class="w"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong>${esc(l.text)}</strong><small>${l.t<0.5?'':`${Math.max(1,Math.round(l.t))} min ${l.type==='drive'?'drive':'walk'}`}</small></div></li>`;
     const ri=rinfo(l.r);
     return `<li style="--c:${ri.c}"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong><span class="pill" style="background:${ri.c};color:${ri.fg}">${esc(ri.pill)}</span>${esc(ri.name?ri.name+' ':'')}toward ${esc(l.head)}</strong><small>From ${esc(l.from)} · ${l.n} stop${l.n>1?'s':''} · ${Math.round(l.t)} min · get off at ${esc(l.to)} (${fmt(l.end)})</small>${live}</div></li>`;
   }).join('');
@@ -397,8 +427,8 @@ function card(c,opts,T,o,ci){
     <p class="simple">${r.rides===0?(r.legs[0].type==='drive'?'Drive or get dropped off, then walk':'Walk there, no transit needed'):r.rides===1?`One ${rk(r)}, no changes`:`${r.rides-1} change${r.rides>2?'s':''}: ${r.legs.filter(l=>l.type==='ride').map(l=>esc(rinfo(l.r).pill)).join(' → ')}`}</p>
     <div class="big">${CTX.mode==='arr'?`<div class="arr"><b>${fmt(T)}</b><span>leave by</span></div><div><b>${fmt(T+r.total)}</b><span>arrive</span></div><div><b>${Math.round(r.total)}</b><span>min</span></div>`:`<div class="arr"><b>${fmt(T+r.total)}</b><span>arrive</span></div><div><b>${Math.round(r.total)}</b><span>minutes door to door</span></div>`}</div>
     <div class="bar">${seg}</div>
-    <div class="legend"><span>Ride ${sum(['ride'])} min</span><span>Wait ${sum(['wait'])} min</span><span>${r.drove&&r.legs[0].type==='drive'?'Drive':'Walk'} ${sum(['walk','drive'])} min</span></div>
-    <ol>${items}<li class="end" style="--c:var(--accent)"><time>${fmt(T+r.total)}</time><span class="rail"></span><div class="t"><strong>Arrive at ${c.name}</strong></div></li></ol>
+    <div class="legend"><span>Ride ${sum(['ride'])} min</span><span>Wait ${sum(['wait'])} min</span>${r.legs.some(l=>l.type==='drive')?`<span>Drive ${sum(['drive'])} min</span>`:''}${sum(['walk'])>0||!r.legs.some(l=>l.type==='drive')?`<span>Walk ${sum(['walk'])} min</span>`:''}</div>
+    <ol>${items}<li class="end" style="--c:var(--accent)"><time>${fmt(T+r.total)}</time><span class="rail"></span><div class="t"><strong>Arrive at ${esc(c.arrive||c.name)}</strong></div></li></ol>
     ${note?`<p class="addr">${note}</p>`:''}
     ${go}
   </article>`;
@@ -482,6 +512,8 @@ const syncWhen=()=>{const isNow=$('when').value==='now';dt.disabled=tm.disabled=
 setNow();
 here.value=saved.home?.q??saved.last??'';
 let mode='loc',sel=null,act=-1,hits=[];
+// which way: 'to' DePaul (from where you are to both campuses) or 'home' (from one campus to where you live)
+let dir=saved.dir==='home'?'home':'to',campus=saved.campus===1?1:0;
 if(saved.acc)acc.value=saved.acc;
 if(saved.when)$('when').value=saved.when;
 syncWhen();
@@ -524,7 +556,7 @@ let timer;
 function render(){
   if(!D)return;
   $('out').classList.remove('stale');
-  saved.last=here.value;saved.acc=acc.value;saved.when=$('when').value;saved.mode=mode;saved.stop=sel?.key;store();
+  saved.last=here.value;saved.acc=acc.value;saved.when=$('when').value;saved.mode=mode;saved.stop=sel?.key;saved.dir=dir;saved.campus=campus;store();
   if(mode==='stop'&&!sel){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say('Search for a stop or station above and pick it from the list.');return}
   const o=mode==='stop'?{lat:sel.lat,lon:sel.lon,label:sel.name,stops:sel.stops}:locate(here.value);
   // not something the planner can place itself: look the address up, then plan once it's found
@@ -538,7 +570,7 @@ function render(){
   // far outside the Metra area (Springfield, Champaign): no believable trip, so say so and point to a station
   if(!o.stops){
     let ns=-1,nd=Infinity;for(const s of RAIL){const dd=hav(o.lat,o.lon,LAT[s],LON[s]);if(dd<nd){nd=dd;ns=s}}
-    if(nd>OUT_OF_AREA_M){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say(`${o.label} is about ${Math.round(nd/1609)} miles from the nearest Metra or ’L’ station, too far for this planner, which covers Chicago and its suburbs. If you’ll drive in, type the station you’d head for, like ${sname(ns)}, and plan from there.`);return}
+    if(nd>OUT_OF_AREA_M){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say(`${o.label} is about ${Math.round(nd/1609)} miles from the nearest Metra or ’L’ station, too far for this planner, which covers Chicago and its suburbs. ${dir==='home'?'If you’ll drive the rest of the way, type the station you’d ride to':'If you’ll drive in, type the station you’d head for'}, like ${sname(ns)}, and plan ${dir==='home'?'to':'from'} there.`);return}
   }
   syncWhen();
   const [y,mo,d]=dt.value.split('-').map(Number),day=new Date(y,mo-1,d),wd=(day.getDay()+6)%7,date=y*10000+mo*100+d;
@@ -547,22 +579,30 @@ function render(){
   const arrMode=$('when').value==='arr';
   // working backwards takes a moment: show a message first so the page doesn't look frozen
   if(arrMode&&!render.go){say('Working out when you need to leave…');clearTimeout(render.tid);render.tid=setTimeout(()=>{render.go=1;try{render()}finally{render.go=0}},40);return}
+  // To DePaul: from o to both campuses. Getting Home: from the chosen campus (walking to its stops) to o.
+  const home=dir==='home',C=CAMPUS[campus];
+  const from=home?{lat:C.lat,lon:C.lon,label:C.name}:o;
+  const dests=home?[homeDest(o,acc.value)]:CD;
+  if(home)dests[0].addr=`From ${C.name} to ${o.label}`;
   let res,Ts;
-  if(arrMode)({res,Ts}=arriveBy(o,T,A,acc.value));else{res=plan(o,T,A,acc.value);Ts=[T,T]}
+  if(arrMode)({res,Ts}=arriveBy(from,T,A,home?'walk':acc.value,dests));else{res=plan(from,T,A,home?'walk':acc.value,dests);Ts=dests.map(()=>T)}
   const nb=near(o.lat,o.lon,3500).sort((a,b)=>a[1]-b[1])[0];
   const nr=RAIL.map(s=>[s,hav(o.lat,o.lon,LAT[s],LON[s])]).sort((a,b)=>a[1]-b[1])[0];
   const walkOnly=acc.value==='walk',far=!o.stops&&(!nb||walkMin(nb[1])>25);
-  let m=o.stops?`Starting at ${sel.name} (${sel.sub}).`:`From ${o.label}`+(nb?`: nearest stop is ${D.stops[nb[0]][0]}, about ${Math.max(1,Math.round(walkMin(nb[1])))} min on foot.`:walkOnly?': there is no stop within about an hour on foot.':': no stop within walking distance, so routes start with a drive to a station.');
-  if(!o.stops&&nr&&!walkOnly&&(!nb||walkMin(nb[1])>15||acc.value==='drive'))m+=` Nearest train station: ${sname(nr[0])}, about ${Math.round(driveMin(nr[1]))} min by car.`;
-  // a long walk to the first stop: point to the drive option, which is usually much quicker
-  if(far&&walkOnly)m+=` That's a long walk. If you can drive or get dropped off at a station, choose "Walk, or drive if it's far" under Getting to the first stop for a quicker trip.`;
+  let m=o.stops?`${home?`From ${C.name} to`:'Starting at'} ${sel.name} (${sel.sub}).`:`${home?`From ${C.name} to`:'From'} ${o.label}`+(nb?`: ${home?'the closest stop to home':'nearest stop'} is ${D.stops[nb[0]][0]}, about ${Math.max(1,Math.round(walkMin(nb[1])))} min on foot.`:walkOnly?': there is no stop within about an hour on foot.':home?': no stop within walking distance, so routes end with a drive from a station.':': no stop within walking distance, so routes start with a drive to a station.');
+  if(!o.stops&&nr&&!walkOnly&&(!nb||walkMin(nb[1])>15||acc.value==='drive'))m+=` Nearest train station: ${sname(nr[0])}, about ${Math.round(driveMin(nr[1]))} min by car${home?' from home':''}.`;
+  // a long walk at the home end: point to the drive option, which is usually much quicker
+  if(far&&walkOnly)m+=home?` That's a long walk. If you have a car at a station or someone can pick you up, choose "Walk, or drive if it's far" under The last stretch home for a quicker trip.`:` That's a long walk. If you can drive or get dropped off at a station, choose "Walk, or drive if it's far" under Getting to the first stop for a quicker trip.`;
   if(stale.length)m+=` The published ${stale.map(a=>a==='cta'?'CTA':a[0].toUpperCase()+a.slice(1)).join(' and ')} timetable doesn't cover this date yet, so the usual schedule for this day of the week is used.`;
-  if(arrMode){const lb=CAMPUS.map((c,i)=>res[i]?`${fmt(Ts[i])} for ${i===0?'the Loop':'Lincoln Park'}`:null).filter(Boolean);m+=lb.length?` To arrive by ${fmt(T)}, leave by ${lb.join(', or ')}.`:` No scheduled trip arrives by ${fmt(T)}. Try a later time${walkOnly?', or allow driving to a station under Getting to the first stop':''}.`}
+  if(arrMode){
+    const lb=home?(res[0]?[`${fmt(Ts[0])} from ${C.name}`]:[]):CAMPUS.map((c,i)=>res[i]?`${fmt(Ts[i])} for ${i===0?'the Loop':'Lincoln Park'}`:null).filter(Boolean);
+    m+=lb.length?` To ${home?'get home':'arrive'} by ${fmt(T)}, leave by ${lb.join(', or ')}.`:` No scheduled trip ${home?'gets you home':'arrives'} by ${fmt(T)}. Try a later time${walkOnly?`, or allow driving ${home?'from':'to'} a station under ${home?'The last stretch home':'Getting to the first stop'}`:''}.`;
+  }
   say(m);
   for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}
   const now=new Date(),today=y===now.getFullYear()&&mo===now.getMonth()+1&&d===now.getDate();
-  OPTS=res;SEL=[];CTX={Ts,o,mode:arrMode?'arr':'dep',today};
-  $('out').innerHTML=CAMPUS.map((c,i)=>card(c,res[i],Ts[i],o,i)).join('');
+  OPTS=res;SEL=[];CTX={Ts,from,dests,mode:arrMode?'arr':'dep',today};
+  $('out').innerHTML=dests.map((c,i)=>card(c,res[i],Ts[i],from,i)).join('');
   LAST=res.map(x=>x&&x[0]);
   liveTick();
   if(scrollAfter){scrollAfter=false;$('out').scrollIntoView({behavior:'smooth',block:'start'})}
@@ -634,7 +674,7 @@ function drawMap(ci){
     else if(l.pts.length>1){L.polyline(l.pts,{color:'#6e717a',weight:4,dashArray:l.type==='drive'?'10 6':'2 8',lineCap:'round'}).addTo(m);all.push(...l.pts)}
   }
   const lastLeg=r.legs[r.legs.length-1],first=r.legs[0].pts[0],last=lastLeg.pts[lastLeg.pts.length-1];
-  dot(first,'#111','Start',1);dot(last,'#e4002b',CAMPUS[ci].name,1);
+  const dd=CTX.dests[ci];dot(first,'#111','Start',1);dot(last,'#e4002b',dd.arrive||dd.name,1);
   m.fitBounds(L.latLngBounds(all),{padding:[24,24]});
 }
 $('out').addEventListener('click',e=>{
@@ -643,7 +683,7 @@ $('out').addEventListener('click',e=>{
     // switch this campus card to another route option
     const ci=+ob.dataset.c,k=+ob.dataset.k;if((SEL[ci]||0)===k)return;
     SEL[ci]=k;LAST[ci]=OPTS[ci][k];MAPS[ci]?.remove();delete MAPS[ci];
-    $('card'+ci).outerHTML=card(CAMPUS[ci],OPTS[ci],CTX.Ts[ci],CTX.o,ci);liveTick();
+    $('card'+ci).outerHTML=card(CTX.dests[ci],OPTS[ci],CTX.Ts[ci],CTX.from,ci);liveTick();
     $('card'+ci).querySelector(`.optbtn[data-k="${k}"]`)?.focus();
     return;
   }
@@ -654,6 +694,30 @@ $('out').addEventListener('click',e=>{
 });
 const sq=$('sq'),sl=$('sl');
 function setMode(m){mode=m;$('mLoc').setAttribute('aria-pressed',m==='loc');$('mStop').setAttribute('aria-pressed',m==='stop');$('locBox').hidden=m!=='loc';$('stopBox').hidden=m!=='stop';$('acc').disabled=m==='stop'}
+const LEDE=$('lede').textContent;
+function setDir(d,quiet){
+  dir=d;const h=d==='home';
+  $('dTo').setAttribute('aria-pressed',!h);$('dHome').setAttribute('aria-pressed',h);
+  $('campBox').hidden=!h;
+  $('h1').textContent=h?'Get home from DePaul':'Get to DePaul';
+  $('lede').textContent=h?'The simplest scheduled route home from the Loop or Lincoln Park campus, with as few changes as possible, on CTA trains and buses, Metra and Pace.':LEDE;
+  $('hereL').textContent=h?'Where’s home?':'Where are you?';
+  here.placeholder=h?'Your home address, like 25 N Main St, Wheaton':'Address or cross streets, like 25 N Main St, Wheaton';
+  $('mLoc').textContent=h?'An address':'My location';
+  $('sqL').textContent=h?'Go to a stop, station or address':'Start from a stop, station or address';
+  $('gps').hidden=h;
+  $('accL').textContent=h?'The last stretch home':'Getting to the first stop';
+  $('accD').textContent=h?'Drive or get picked up':'Drive or get dropped off';
+  $('home').textContent=h?'To home':'From home';
+  if(quiet)return;
+  // heading home: start with the saved home filled in
+  if(h&&saved.home)$('home').click();else changed();
+}
+function setCampus(c){campus=c;$('c0').setAttribute('aria-pressed',c===0);$('c1').setAttribute('aria-pressed',c===1)}
+$('dTo').addEventListener('click',()=>{if(dir!=='to')setDir('to')});
+$('dHome').addEventListener('click',()=>{if(dir!=='home')setDir('home')});
+[0,1].forEach(c=>$('c'+c).addEventListener('click',()=>{if(campus!==c){setCampus(c);changed()}}));
+setDir(dir,true);setCampus(campus);
 $('mLoc').addEventListener('click',()=>{setMode('loc');changed()});
 $('mStop').addEventListener('click',()=>{setMode('stop');changed(sel?null:'Search for a stop or station, pick it from the list, then tap Find routes.');sq.focus()});
 function showList(){
@@ -661,13 +725,13 @@ function showList(){
   // an address (or anything that matches no stop) gets a "start from this address" choice at the top
   const q=sq.value.trim();
   if(D&&q.length>3&&(addrOf(q)||looksAddr(q)||!hits.length))hits.unshift({addr:q});
-  sl.innerHTML=hits.map((g,i)=>g.addr?`<li role="option" id="o${i}" data-i="${i}" aria-selected="false" class="addr">Start from this address: ${esc(g.addr)}<small>Nearby stops are found for you${addrOf(g.addr)?'':'. Outside Chicago, include the town'}</small></li>`:`<li role="option" id="o${i}" data-i="${i}" aria-selected="false">${esc(g.name)}<small>${esc(g.sub)}</small></li>`).join('')||(q.length>1?'<li aria-disabled="true">Keep typing a stop, station or address</li>':'');
+  sl.innerHTML=hits.map((g,i)=>g.addr?`<li role="option" id="o${i}" data-i="${i}" aria-selected="false" class="addr">${dir==='home'?'Go to':'Start from'} this address: ${esc(g.addr)}<small>Nearby stops are found for you${addrOf(g.addr)?'':'. Outside Chicago, include the town'}</small></li>`:`<li role="option" id="o${i}" data-i="${i}" aria-selected="false">${esc(g.name)}<small>${esc(g.sub)}</small></li>`).join('')||(q.length>1?'<li aria-disabled="true">Keep typing a stop, station or address</li>':'');
   sl.hidden=!sl.innerHTML;sq.setAttribute('aria-expanded',!sl.hidden);
 }
 function hilite(i){act=i;[...sl.children].forEach((li,k)=>li.setAttribute('aria-selected',k===i));const li=sl.children[i];if(li){li.scrollIntoView({block:'nearest'});sq.setAttribute('aria-activedescendant',li.id)}}
 // starting from an address works like My location: switch to it with the address filled in
-function useAddr(q){sel=null;setMode('loc');here.value=q;sq.value='';sl.hidden=true;sq.setAttribute('aria-expanded','false');changed(`Starting from ${q}. Tap Find routes to plan your trip.`)}
-function choose(g){if(g.addr)return useAddr(g.addr);sel=g;setMode('stop');sq.value=g.name;sl.hidden=true;sq.setAttribute('aria-expanded','false');changed(`Starting from ${g.name} (${g.sub}). Tap Find routes to plan your trip.`)}
+function useAddr(q){sel=null;setMode('loc');here.value=q;sq.value='';sl.hidden=true;sq.setAttribute('aria-expanded','false');changed(`${dir==='home'?'Going to':'Starting from'} ${q}. Tap Find routes to plan your trip.`)}
+function choose(g){if(g.addr)return useAddr(g.addr);sel=g;setMode('stop');sq.value=g.name;sl.hidden=true;sq.setAttribute('aria-expanded','false');changed(`${dir==='home'?'Going to':'Starting from'} ${g.name} (${g.sub}). Tap Find routes to plan your trip.`)}
 sq.addEventListener('input',()=>{sel=null;showList();if($('out').querySelector('article'))changed()});
 sq.addEventListener('focus',()=>{if(sq.value&&!sel)showList()});
 sq.addEventListener('keydown',e=>{
@@ -688,7 +752,7 @@ sq.addEventListener('blur',()=>setTimeout(()=>{sl.hidden=true;sq.setAttribute('a
     D=JSON.parse(new TextDecoder().decode(buf));setup();
     if(saved.mode==='stop'&&GK.get(saved.stop)){sel=GK.get(saved.stop);sq.value=sel.name;setMode('stop')}
     for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';
-    say(mode==='stop'&&sel?`Starting from ${sel.name}. Tap Find routes to plan your trip.`:here.value.trim()?'Ready. Check the time and day, then tap Find routes.':'Type where you are or tap Use my location, then tap Find routes.');
+    say(mode==='stop'&&sel?`${dir==='home'?'Going to':'Starting from'} ${sel.name}. Tap Find routes to plan your trip.`:here.value.trim()?'Ready. Check the time and day, then tap Find routes.':dir==='home'?'Type your home address, then tap Find routes.':'Type where you are or tap Use my location, then tap Find routes.');
   }catch(e){say('Couldn’t load the timetables. Check your connection and reload.')}
 })();
 // Update check. Phones (and home-screen apps) can keep an old copy of this page.
