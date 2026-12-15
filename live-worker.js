@@ -15,6 +15,10 @@
 const ORIGINS = ['https://yomerz.github.io', 'http://localhost:8765'];
 const FRESH_MS = 30000;
 const memo = new Map(); // 'tID' / 'bID' -> {at, data}
+// Abuse guard: the page asks about twice a minute, so more than 30 a minute from one address is a script, not a rider.
+// (Counted per Cloudflare server, so it slows abuse rather than stopping it outright; the CTA daily limits are the backstop.)
+const PER_MIN = 30;
+const seen = new Map(); // visitor IP -> {n, t}
 
 export default {
   async fetch(req, env, ctx) {
@@ -28,6 +32,12 @@ export default {
     const url = new URL(req.url);
     if (url.pathname !== '/live') return new Response('DePaul commute planner: live times relay. Ask /live?t=...&b=...', { headers: cors });
     if (origin && !ORIGINS.includes(origin)) return new Response('Not allowed', { status: 403 });
+    if (req.method !== 'GET') return new Response('Not allowed', { status: 405, headers: cors });
+    const ip = req.headers.get('CF-Connecting-IP') || '';
+    const w = seen.get(ip), t = Date.now();
+    if (!w || t - w.t > 60000) seen.set(ip, { n: 1, t });
+    else if (++w.n > PER_MIN) return new Response('Too many requests', { status: 429, headers: { ...cors, 'Retry-After': '60' } });
+    if (seen.size > 5000) seen.clear();
 
     const list = (k, max) => [...new Set((url.searchParams.get(k) || '').split(',').filter(x => /^\d{1,6}$/.test(x)))].slice(0, max);
     const tIds = list('t', 6), bIds = list('b', 10);
