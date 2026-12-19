@@ -70,6 +70,7 @@ export default {
     }).catch(e => { out.err.metra = String(e.message || e); }) : null;
 
     await Promise.all([...trainJobs, busJob, metraJob]);
+    if (mIds.length && schedErr) out.err.metraTimetable = schedErr;
     if (memo.size > 2000) memo.clear();
     if (!Object.keys(out.err).length) delete out.err;
     return Response.json(out, { headers: cors });
@@ -147,17 +148,21 @@ async function metra(env) {
 
 // Metra's live feed has times but no lateness, so the scheduled times come from metra-sched.json,
 // built from Metra's timetable by build_live_ids.py and served by the planner's site. Re-read hourly.
-const SCHED_URL = 'https://yomerz.github.io/depaul-commute/metra-sched.json';
+const SCHED_URL = 'https://yomerz.github.io/depaul-commute/metra-sched.json?v=2';
 let schedMemo = null; // {at, stops, trips, cache}
+let schedErr = '';    // why the timetable couldn't be read, reported in the answer's err
 async function metraSched() {
   const now = Date.now();
   if (schedMemo && now - schedMemo.at < (schedMemo.trips ? 3600000 : 300000)) return schedMemo;
   try {
-    const r = await fetch(SCHED_URL, { cf: { cacheTtl: 3600 } });
+    // cache only good copies at Cloudflare, so a missing file is looked for again next time
+    const r = await fetch(SCHED_URL, { cf: { cacheTtlByStatus: { '200-299': 3600, '300-599': 0 } } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     schedMemo = { at: now, stops: j.stops, trips: j.trips, cache: new Map() };
+    schedErr = '';
   } catch (e) {
+    schedErr = 'Metra timetable: ' + String(e.message || e);
     // without it, trains still show, just with no lateness; try again in 5 minutes
     if (!schedMemo || !schedMemo.trips) schedMemo = { at: now, stops: null, trips: null, cache: new Map() };
     else schedMemo.at = now - 3600000 + 300000;
