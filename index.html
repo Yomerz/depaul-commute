@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="26">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 26 -->
+<meta name="app-build" content="27">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 27 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -22,6 +22,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
 <style>
+/* spacing scale: --s1 inside a group, --s2 between controls, --s3 between blocks, --band between sections and cards */
+:root{--s1:8px;--s2:16px;--s3:24px;--band:clamp(24px,4vw,48px)}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e0f12);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5a5d66,#a3a7b0);--line:light-dark(#e3e4e8,#2a2c33);--blue:#005596;--blueD:light-dark(#004478,#0b2c4d);--accent:#e4002b;--walk:light-dark(#9a9ca3,#6e717a)}
 /* phones and browsers without light-dark() (iOS before 17.5): plain colours, so buttons and the selected option still show */
 @supports not (color:light-dark(#fff,#000)){
@@ -34,31 +36,35 @@ button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
-.band{padding-block:clamp(22px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
-header.band{padding-top:max(clamp(22px,4vw,48px),env(safe-area-inset-top,0px))}
+.band{padding-block:var(--band);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+header.band{padding-top:max(var(--band),env(safe-area-inset-top,0px))}
 .wrap{max-width:1240px;margin:0 auto}
 header{background:var(--blueD);color:#fff}
 @media (prefers-color-scheme:light){:root:not([data-theme=dark]) header{background:var(--blue)}}
 :root[data-theme=light] header{background:var(--blue)}
-h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 6px;font-weight:800;font-stretch:112%}
-header p{margin:0;max-width:64ch;opacity:.9}
-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:20px}
+/* header blocks (intro, direction, form, shortcuts, status) sit one even gap apart */
+header .wrap{display:flex;flex-direction:column;gap:var(--s3)}
+.intro h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 var(--s1);font-weight:800;font-stretch:112%}
+.intro p{margin:0;max-width:64ch;opacity:.9}
+form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:var(--s2)}
 form .wide{grid-column:1/-1}
 @media(max-width:700px){form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}form .acc{grid-column:1/-1}}
 .when{display:flex;gap:6px}.when select{flex:0 0 auto;width:auto}.when input{flex:1 1 96px}
 @media(max-width:700px){form .whenbox,form .day{grid-column:1/-1}}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1 1 220px}
-label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+.row{display:flex;gap:var(--s1);flex-wrap:wrap}.row input{flex:1 1 220px}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
 select,input{width:100%;min-height:46px;font:inherit;font-size:16px;border:0;border-radius:6px;padding:8px 10px;background:#fff;color:#111}
 input:disabled{background:rgba(255,255,255,.55);color:#333;-webkit-text-fill-color:#333;opacity:1;cursor:not-allowed}
-button{min-height:46px;font:inherit;font-size:15px;font-weight:700;border:0;border-radius:6px;padding:0 16px;background:#ffd23f;color:#111;cursor:pointer;white-space:nowrap}
+button{min-height:46px;font:inherit;font-size:15px;font-weight:700;border:0;border-radius:6px;padding:0 16px;background:#ffd23f;color:#111;cursor:pointer;white-space:nowrap;transition:background-color .15s,color .15s,box-shadow .15s,transform .1s}
 button.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px rgba(255,255,255,.7)}
 select:focus-visible,input:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
-.seg{display:inline-flex;gap:4px;padding:4px;border-radius:8px;background:rgba(255,255,255,.16);margin-bottom:12px}
+/* on the white results and info areas, yellow focus rings barely show: use blue there */
+main :focus-visible,section.info :focus-visible{outline-color:var(--blue)}
+.seg{display:inline-flex;align-self:flex-start;gap:4px;padding:4px;border-radius:8px;background:rgba(255,255,255,.16)}
 .seg button{background:transparent;color:#fff;min-height:42px;padding:0 14px}
-.seg button[aria-pressed=true]{background:#fff;color:#111}
-.seg.dir{margin:18px 0 0}.seg.dir button{font-size:16px;padding:0 18px}
-#campBox .seg{margin-bottom:0}
+.seg button[aria-pressed=true]{background:#fff;color:#111;cursor:default}
+.seg.dir button{font-size:16px;padding:0 18px}
+.wide>.seg{margin-bottom:var(--s2)}.wide>.seg:last-child{margin-bottom:0}
 .combo{position:relative}
 #sl{position:absolute;left:0;right:0;top:100%;z-index:5;list-style:none;margin:4px 0 0;padding:4px;background:#fff;color:#111;border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.28);max-height:min(360px,55vh);overflow:auto}
 #sl li{display:block;min-height:44px;padding:8px 10px;border-radius:4px;cursor:pointer}
@@ -67,41 +73,47 @@ select:focus-visible,input:focus-visible,a:focus-visible,button:focus-visible{ou
 #sl li[aria-selected=true],#sl li:hover{background:#e6eff8}
 button.run{min-height:52px;font-size:17px;padding:0 32px;box-shadow:0 2px 0 rgba(0,0,0,.25)}
 @media(max-width:700px){button.run{width:100%}}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.chips{display:flex;gap:var(--s1);flex-wrap:wrap}
 .chips button{min-height:44px}
-.note{font-size:14px;opacity:.92;margin-top:12px;min-height:1.4em}
-main .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,36px)}
+.chips:not(:has(button:not([hidden]))){display:none}
+.note{font-size:14px;opacity:.92;margin:0;min-height:1.4em}
+/* trip cards: the same gap between cards as between sections */
+main .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--band)}
 @media(max-width:760px){main .wrap{grid-template-columns:minmax(0,1fr)}}
-article{border-top:6px solid var(--ink);padding-top:14px}
-article h2{margin:0;font-size:22px;font-weight:800;font-stretch:112%;line-height:1.15}
-.addr{color:var(--mute);font-size:14px;margin:2px 0 14px}
+main:has(#out:empty){display:none}
+main:has(#out:empty)+section.info{border-top:0}
+/* inside a card, one even gap between parts; a heading and its address, and the bar and its legend, stay together */
+article{display:flex;flex-direction:column;gap:var(--s2);border-top:6px solid var(--ink);padding-top:var(--s2)}
+article>*{margin:0}
+article h2{font-size:22px;font-weight:800;font-stretch:112%;line-height:1.15}
+.addr{color:var(--mute);font-size:14px;margin:0}
+article h2+.addr{margin-top:calc(4px - var(--s2))}
 .upd{position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:1000;display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:calc(100vw - 24px);padding:10px 10px 10px 16px;border-radius:8px;background:#111;color:#fff;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
 .upd[hidden]{display:none}
 .upd button{min-height:40px}
 .upd .x{background:transparent;color:#fff;font-size:22px;padding:0 10px}
 #out.stale article{opacity:.45;transition:opacity .2s}
-.simple{margin:-6px 0 14px;font-weight:700;font-size:15px}
+.simple{font-weight:700;font-size:15px}
 .live{display:block;margin-top:4px;font-size:13px;font-weight:600}
 .live::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#1a9b4b;margin-right:6px;vertical-align:1px;animation:livedot 2s ease-in-out infinite}
 .live.off{font-weight:400;opacity:.75}.live.off::before{background:#999;animation:none}
 @keyframes livedot{50%{opacity:.3}}
 @media (prefers-reduced-motion:reduce){.live::before{animation:none}}
-.opts{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 16px}
+.opts{display:flex;gap:var(--s1);flex-wrap:wrap}
 .opts button{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:52px;padding:6px 14px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line);white-space:normal;text-align:left;line-height:1.25}
-@media (hover:hover){.opts button:hover{box-shadow:inset 0 0 0 2px var(--mute)}}
-.opts button:active{transform:scale(.97)}
-.opts button[aria-pressed=true]{background:var(--ink);color:var(--bg);box-shadow:none}
+.opts button[aria-pressed=true]{background:var(--ink);color:var(--bg);box-shadow:none;cursor:default}
 .opts span{font-weight:400;font-size:13px}
 .big{display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap}
 .big b{display:block;font-size:clamp(40px,6vw,60px);line-height:1;font-weight:800;font-stretch:112%;font-variant-numeric:tabular-nums}
 .big span{font-size:14px;color:var(--mute)}
 .big .arr b{color:var(--accent)}
-.bar{display:flex;height:14px;margin:18px 0 6px;border-radius:3px;overflow:hidden;gap:2px}
+.bar{display:flex;flex:0 0 14px;height:14px;border-radius:3px;overflow:hidden;gap:2px}
+.bar+.legend{margin-top:calc(6px - var(--s2))}
 .bar i{display:block;height:100%}
 .bar .walk{background:repeating-linear-gradient(90deg,var(--walk) 0 4px,transparent 4px 7px)}
 .bar .wait{background:var(--line)}
 .legend{font-size:13px;color:var(--mute);display:flex;gap:14px;flex-wrap:wrap}
-ol{list-style:none;margin:18px 0 0;padding:0}
+ol{list-style:none;margin:0;padding:0}
 li{display:grid;grid-template-columns:66px 18px minmax(0,1fr);gap:0 12px;min-height:54px}
 li time{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700;font-size:15px;padding-top:1px}
 li .rail{position:relative}
@@ -109,30 +121,51 @@ li .rail::before{content:"";position:absolute;left:5px;top:0;bottom:0;width:8px;
 li.w .rail::before{background:repeating-linear-gradient(180deg,var(--walk) 0 4px,transparent 4px 8px);width:4px;left:7px}
 li .rail::after{content:"";position:absolute;left:0;top:2px;width:18px;height:18px;border-radius:50%;background:var(--bg);border:4px solid var(--c,var(--walk))}
 li.end .rail::before{display:none}
+li.end{min-height:0}li.end .t{padding-bottom:0}
 li .t{padding-bottom:14px}
 li .t strong{display:block;line-height:1.3}
 li .t small{display:block;color:var(--mute);font-size:14px}
 .pill{display:inline-block;font-weight:700;font-size:13px;padding:1px 8px;border-radius:3px;margin-right:6px;vertical-align:1px}
-.go{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
-.go a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:6px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:700;font-size:15px}
-.go a+a{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+/* card actions: Google Maps is the filled button; Apple Maps and Show route on map are outlined */
+.go{display:flex;gap:var(--s1);flex-wrap:wrap}
+.go a,.go button{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:6px;font-weight:700;font-size:15px;text-decoration:none;transition:background-color .15s,color .15s,box-shadow .15s,transform .1s}
+.go a{background:var(--ink);color:var(--bg)}
+.go a+a,.go button{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
 .empty{color:var(--mute)}
 progress{width:100%;max-width:420px;height:10px;accent-color:var(--blue)}
 section.info{border-top:1px solid var(--line)}
-section.info .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:24px}
+/* topics flow into balanced columns, so no topic is left alone on a row */
+section.info .wrap{columns:4 240px;column-gap:var(--band)}
+section.info .wrap>div{break-inside:avoid;margin-bottom:var(--s3)}
 section.info h3{margin:0 0 6px;font-size:17px;font-weight:800}
 section.info p{margin:0;color:var(--mute);font-size:15px}
-section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
-.go button{min-height:44px;padding:0 16px;border-radius:6px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink);font-size:15px}
-.map{height:min(420px,60vh);margin-top:14px;border-radius:6px;overflow:hidden;background:var(--line);z-index:0}
+section.info .ver{max-width:1240px;margin:var(--s1) auto 0;font-size:13px}
+.map{height:min(420px,60vh);border-radius:6px;overflow:hidden;background:var(--line);z-index:0}
 .map.notiles{background:light-dark(#eef1f4,#1b1d22)}
 .map .leaflet-tooltip{font:13px/1.3 Archivo,Arial,sans-serif}
+/* hover: only on devices with a mouse, so a tap on a phone doesn't leave a button lit */
+@media (hover:hover){
+button:hover{background:#ffc61a;box-shadow:0 3px 10px rgba(0,0,0,.22)}
+button.run:hover{box-shadow:0 4px 14px rgba(0,0,0,.3)}
+button.ghost:hover{background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 2px #fff}
+.seg button:hover{background:rgba(255,255,255,.16);box-shadow:none}
+.seg button[aria-pressed=true]:hover{background:#fff}
+.opts button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:inset 0 0 0 2px var(--mute)}
+.opts button[aria-pressed=true]:hover{background:var(--ink);box-shadow:none}
+.go a:hover{background:color-mix(in srgb,var(--ink) 80%,var(--bg))}
+.go a+a:hover,.go button:hover{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 0 0 2px var(--ink)}
+.upd .x:hover{background:rgba(255,255,255,.14);box-shadow:none}
+}
+@media (prefers-reduced-motion:no-preference){
+button:active,.go a:active{transform:scale(.97)}
+.seg button[aria-pressed=true]:active,.opts button[aria-pressed=true]:active{transform:none}
+}
 </style>
 </head>
 <body>
 <header class="band"><div class="wrap">
-  <h1 id="h1">Get to DePaul</h1>
-  <p id="lede">The simplest scheduled route, with as few changes as possible, to the Loop and Lincoln Park campuses from anywhere in Chicagoland, on CTA trains and buses, Metra and Pace.</p>
+  <div class="intro"><h1 id="h1">Get to DePaul</h1>
+  <p id="lede">The simplest scheduled route, with as few changes as possible, to the Loop and Lincoln Park campuses from anywhere in Chicagoland, on CTA trains and buses, Metra and Pace.</p></div>
   <div class="seg dir" role="group" aria-label="Which way"><button type="button" id="dTo" aria-pressed="true">To DePaul</button><button type="button" id="dHome" aria-pressed="false">Getting Home</button></div>
   <form id="f">
     <div class="wide" id="campBox" hidden>
@@ -161,7 +194,7 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph on local streets and 50 mph for longer drives, plus 5 minutes to park. Starting points more than about 50 miles from any Metra or 'L' station are outside the planner's area. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer. Addresses outside Chicago's street grid are looked up with OpenStreetMap search (&copy; OpenStreetMap contributors) when you tap Find routes.</p></div>
   <div><h3>Getting home</h3><p>Tap Getting Home, pick the campus you're leaving from and type your home address (or tap To home if you've saved one). The trip starts with a walk from campus to the nearest stops and ends with a walk home, or, if home is far from a stop, a drive from a Metra or 'L' station, whether that's your own car or someone picking you up.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 8.0</p></section>
+</div><p class="ver" id="ver">Version 8.1</p></section>
 <div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
