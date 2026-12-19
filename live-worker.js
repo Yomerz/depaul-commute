@@ -184,6 +184,16 @@ function schedFor(sched, tripId) {
   sched.cache.set(tripId, m);
   return m;
 }
+// timetable trip IDs with the same line and train number, e.g. UP-N_UN376_V9_A and UP-N_UN376_V9_B
+const trainKey = id => id.split('_').slice(0, 2).join('_');
+function sameTrain(sched, tripId) {
+  if (!sched || !sched.trips) return [];
+  if (!sched.byTrain) {
+    sched.byTrain = new Map();
+    for (const id in sched.trips) { const k = trainKey(id); if (!sched.byTrain.has(k)) sched.byTrain.set(k, []); sched.byTrain.get(k).push(id); }
+  }
+  return sched.byTrain.get(trainKey(tripId)) || [];
+}
 // minutes after midnight in Chicago for a Unix time in seconds
 const chiFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 function chiMinutes(sec) {
@@ -251,15 +261,24 @@ function metraParse(buf, fetchedAt, sched) {
   const nowS = ts || fetchedAt / 1000, byStop = new Map();
   for (const t of trips) {
     const dest = t.stops[t.stops.length - 1].id, tr = (t.id.match(/_[A-Z]*(\d+)_/) || [])[1] || '';
-    const plan = schedFor(sched, t.id);
+    // the timetable for this trip ID or, if Metra's live IDs differ (another service day or timetable version),
+    // every timetable trip of the same line and train number: the closest one is used
+    const exact = schedFor(sched, t.id);
+    const plans = exact ? [exact] : sameTrain(sched, t.id).map(id => schedFor(sched, id)).filter(Boolean);
     for (const s of t.stops) {
       if (!s.time) continue;
       const m = Math.round((s.time - nowS) / 6) / 10;
       if (m < -2 || m > 180) continue;
       let d = s.delay !== null ? s.delay : t.delay;
-      if (d === null && plan && plan.has(s.id)) { // live time minus timetable time, in seconds (wrapping at midnight)
-        const diff = ((chiMinutes(s.time) - plan.get(s.id)) % 1440 + 2160) % 1440 - 720;
-        if (Math.abs(diff) < 240) d = Math.round(diff * 60);
+      if (d === null && plans.length) { // live time minus timetable time, in seconds (wrapping at midnight)
+        const live = chiMinutes(s.time);
+        let best = null;
+        for (const plan of plans) {
+          if (!plan.has(s.id)) continue;
+          const diff = ((live - plan.get(s.id)) % 1440 + 2160) % 1440 - 720;
+          if (best === null || Math.abs(diff) < Math.abs(best)) best = diff;
+        }
+        if (best !== null && Math.abs(best) < 240) d = Math.round(best * 60);
       }
       if (!byStop.has(s.id)) byStop.set(s.id, []);
       byStop.get(s.id).push({ rt: t.rt, tr, dest, m, late: d === null ? null : Math.round(d / 6) / 10, x: t.cancel || s.skip });
