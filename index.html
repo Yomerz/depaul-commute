@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="24">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 24 -->
+<meta name="app-build" content="25">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 25 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -156,12 +156,12 @@ section.info .ver{max-width:1240px;margin:24px auto 0;font-size:13px}
 <main class="band"><div class="wrap" id="out"><p class="empty" id="prog"><progress id="pb" max="1" value="0"></progress></p></div></main>
 
 <section class="info band"><div class="wrap">
-  <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. For trips today, CTA trains and buses leaving within the next 90 minutes also show live arrival times from CTA Train Tracker and Bus Tracker, updated every 30 seconds. Metra and Pace show scheduled times only.</p></div>
+  <div><h3>Scheduled times</h3><p>Routes come from the official CTA, Metra and Pace timetables. Metra and Pace times are the actual scheduled departures; CTA times use each route's scheduled trips with typical running times. For trips today, CTA trains and buses leaving within the next 90 minutes also show live arrival times from CTA Train Tracker and Bus Tracker, and Metra trains show whether your train is on time or late, updated every 30 seconds. Pace shows scheduled times only.</p></div>
   <div><h3>Fewest changes</h3><p>Routes are picked to keep changes to a minimum. A route with one more change is only recommended if it saves more than 20 minutes, and changes that need a walk to a different stop count against a route too. When a faster route with more changes exists, tap Faster on the trip to see it.</p></div>
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph on local streets and 50 mph for longer drives, plus 5 minutes to park. Starting points more than about 50 miles from any Metra or 'L' station are outside the planner's area. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer. Addresses outside Chicago's street grid are looked up with OpenStreetMap search (&copy; OpenStreetMap contributors) when you tap Find routes.</p></div>
   <div><h3>Getting home</h3><p>Tap Getting Home, pick the campus you're leaving from and type your home address (or tap To home if you've saved one). The trip starts with a walk from campus to the nearest stops and ends with a walk home, or, if home is far from a stop, a drive from a Metra or 'L' station, whether that's your own car or someone picking you up.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 7.9</p></section>
+</div><p class="ver" id="ver">Version 8.0</p></section>
 <div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -418,8 +418,8 @@ function card(c,opts,T,o,ci){
   const nowD=new Date(),nowM=nowD.getHours()*60+nowD.getMinutes();
   const items=r.legs.map(l=>{
     if(l.type==='wait')return '';
-    // live times for CTA legs leaving today within the next 90 minutes (filled in by liveTick)
-    const live=l.type==='ride'&&LIVE_URL&&CTX.today&&D.routes[l.r][0]==='cta'&&l.at>=nowM-5&&l.at<=nowM+90?`<span class="live" data-s="${l.fs}" data-r="${l.r}" aria-live="polite">Checking live times…</span>`:'';
+    // live times for CTA and Metra legs leaving today within the next 90 minutes (filled in by liveTick)
+    const live=l.type==='ride'&&LIVE_URL&&CTX.today&&D.routes[l.r][0]!=='pace'&&l.at>=nowM-5&&l.at<=nowM+90?`<span class="live" data-s="${l.fs}" data-r="${l.r}" data-at="${l.at}" data-head="${esc(l.head)}" aria-live="polite">Checking live times…</span>`:'';
     if(l.type==='walk'||l.type==='drive')return `<li class="w"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong>${esc(l.text)}</strong><small>${l.t<0.5?'':`${Math.max(1,Math.round(l.t))} min ${l.type==='drive'?'drive':'walk'}`}</small></div></li>`;
     const ri=rinfo(l.r);
     return `<li style="--c:${ri.c}"><time>${fmt(l.at)}</time><span class="rail"></span><div class="t"><strong><span class="pill" style="background:${ri.c};color:${ri.fg}">${esc(ri.pill)}</span>${esc(ri.name?ri.name+' ':'')}toward ${esc(l.head)}</strong><small>From ${esc(l.from)} · ${l.n} stop${l.n>1?'s':''} · ${Math.round(l.t)} min · get off at ${esc(l.to)} (${fmt(l.end)})</small>${live}</div></li>`;
@@ -534,8 +534,8 @@ syncWhen();
 $('when').addEventListener('change',syncWhen);
 // keep the locked clock current while the page stays open
 setInterval(()=>{if($('when').value==='now')setNow()},20000);
-// Live times: CTA Train Tracker and Bus Tracker, through a small relay that keeps the API keys private (live-worker.js).
-// live-ids.json gives, for each stop in transit.json, its CTA platform or bus stop ID. Refreshes every 30 seconds while visible.
+// Live times: CTA Train Tracker, Bus Tracker and Metra GTFS-realtime, through a small relay that keeps the API keys private (live-worker.js).
+// live-ids.json gives, for each stop in transit.json, its CTA platform, bus stop or Metra station ID. Refreshes every 30 seconds while visible.
 const TRAIN_RT={'Red Line':'Red','Blue Line':'Blue','Brown Line':'Brn','Green Line':'G','Orange Line':'Org','Purple Line':'P','Pink Line':'Pink','Yellow Line':'Y'};
 let LIDS=null,liveBusy=false;
 const liveIds=()=>LIDS||(LIDS=fetch('live-ids.json').then(r=>r.json()).then(j=>j.n===N?j.ids:[]).catch(()=>{LIDS=null;return []}));
@@ -543,17 +543,18 @@ async function liveTick(){
   if(!LIVE_URL||liveBusy||document.visibilityState==='hidden'||!$('out').querySelector('.live'))return;
   liveBusy=true;
   try{
-    const ids=await liveIds(),q={t:new Set,b:new Set},idOf=el=>ids[+el.dataset.s]||'';
-    for(const el of $('out').querySelectorAll('.live')){const id=idOf(el);if(id[0]==='t'||id[0]==='b')q[id[0]].add(id.slice(1));else el.remove()}
-    if(!q.t.size&&!q.b.size)return;
+    const ids=await liveIds(),q={t:new Set,b:new Set,m:new Set},idOf=el=>ids[+el.dataset.s]||'';
+    for(const el of $('out').querySelectorAll('.live')){const id=idOf(el);if(q[id[0]])q[id[0]].add(id.slice(1));else el.remove()}
+    if(!q.t.size&&!q.b.size&&!q.m.size)return;
     let j=null;
-    try{const r=await fetch(`${LIVE_URL}/live?t=${[...q.t].join(',')}&b=${[...q.b].join(',')}`,{cache:'no-store'});if(r.ok)j=await r.json()}catch(e){}
-    const at=new Date(),stamp=at.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    try{const r=await fetch(`${LIVE_URL}/live?t=${[...q.t].join(',')}&b=${[...q.b].join(',')}&m=${[...q.m].map(encodeURIComponent).join(',')}`,{cache:'no-store'});if(r.ok)j=await r.json()}catch(e){}
+    const at=new Date(),stamp=at.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),nowM=at.getHours()*60+at.getMinutes()+at.getSeconds()/60;
     // cards may have been redrawn while waiting: fill in whatever live lines are on screen now
     for(const el of $('out').querySelectorAll('.live')){
       const id=idOf(el),k=id[0],list=j&&j[k]&&j[k][id.slice(1)];
       const [ag,sh,lg]=D.routes[+el.dataset.r],rt=k==='t'?TRAIN_RT[lg]:sh,what=k==='t'?'trains':'buses';
       if(!list){el.textContent='Live times aren’t available right now.';el.classList.add('off');continue}
+      if(k==='m'){el.classList.remove('off');el.title=`Updated ${stamp}`;el.textContent=metraLive(list,sh,el,nowM,ids);continue}
       const a=list.filter(p=>p.rt===rt&&p.m>-1).sort((x,y)=>x.m-y.m).slice(0,3);
       el.classList.remove('off');el.title=`Updated ${stamp}`;
       if(!a.length){el.textContent=`Live: no ${what} on this route reported right now.`;continue}
@@ -561,6 +562,23 @@ async function liveTick(){
       el.textContent='Live: '+a.map(p=>(p.m<1?'due':`${Math.round(p.m)} min`)+(same?'':` to ${p.dest}`)+(p.dly?' (delayed)':'')).join(', ')+(same?` · to ${a[0].dest}`:'')+(a.every(p=>p.sch)?' (scheduled, not tracked)':'');
     }
   }finally{liveBusy=false}
+}
+// Metra runs to a timetable, so find the card's own train: same line, scheduled to leave when the card says
+// (live minutes minus minutes late), or, if Metra gives no lateness, the next train of that line toward the same end.
+function metraLive(list,rt,el,nowM,ids){
+  let away=+el.dataset.at-nowM;if(away<-720)away+=1440;if(away>720)away-=1440;
+  const mine=list.filter(p=>p.rt===rt),head=el.dataset.head,end=d=>{const i=ids.indexOf('m'+d);return i<0?'':D.stops[i][0]};
+  // trains in both directions can share a scheduled minute: the one heading to the card's end of the line wins
+  const off=p=>Math.abs(p.m-p.late-away)+(end(p.dest)===head?0:10);
+  let p=mine.filter(p=>p.late!=null&&Math.abs(p.m-p.late-away)<=2.5).sort((a,b)=>off(a)-off(b))[0];
+  if(!p)p=mine.filter(p=>p.late==null&&end(p.dest)===head&&p.m>=away-3&&p.m<=away+60).sort((a,b)=>a.m-b.m)[0];
+  if(!p)return 'Live: Metra isn’t tracking this train yet.';
+  const tr=p.tr?` · train ${p.tr}`:'';
+  if(p.x)return `Live: canceled or not stopping here${tr}. Check metra.com.`;
+  const leaves=fmt(nowM+p.m),late=p.late==null?null:Math.round(p.late);
+  if(late==null)return `Live: leaves ${leaves} (${p.m<1?'due':Math.round(p.m)+' min'})${tr}`;
+  if(late<=1&&late>=-1)return `Live: on time${p.m<1?', due now':''}${tr}`;
+  return `Live: ${late>0?`${late} min late`:`${-late} min early`}, leaves ${leaves}${tr}`;
 }
 setInterval(liveTick,30000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')liveTick()});
