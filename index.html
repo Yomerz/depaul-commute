@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="25">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 25 -->
+<meta name="app-build" content="26">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 26 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -571,12 +571,14 @@ function metraLive(list,rt,el,nowM,ids){
   // trains in both directions can share a scheduled minute: the one heading to the card's end of the line wins
   const off=p=>Math.abs(p.m-p.late-away)+(end(p.dest)===head?0:10);
   let p=mine.filter(p=>p.late!=null&&Math.abs(p.m-p.late-away)<=2.5).sort((a,b)=>off(a)-off(b))[0];
-  if(!p)p=mine.filter(p=>p.late==null&&end(p.dest)===head&&p.m>=away-3&&p.m<=away+60).sort((a,b)=>a.m-b.m)[0];
+  // Metra's feed (as of Dec 2026) gives live times but no lateness: take the train toward the same end whose live time
+  // is closest to the card's scheduled time, and its lateness as the difference
+  if(!p){p=mine.filter(p=>p.late==null&&end(p.dest)===head&&p.m>=away-3&&p.m<=away+20).sort((a,b)=>Math.abs(a.m-away)-Math.abs(b.m-away))[0];
+    if(p)p={...p,late:Math.max(0,p.m-away)}}
   if(!p)return 'Live: Metra isn’t tracking this train yet.';
   const tr=p.tr?` · train ${p.tr}`:'';
   if(p.x)return `Live: canceled or not stopping here${tr}. Check metra.com.`;
-  const leaves=fmt(nowM+p.m),late=p.late==null?null:Math.round(p.late);
-  if(late==null)return `Live: leaves ${leaves} (${p.m<1?'due':Math.round(p.m)+' min'})${tr}`;
+  const leaves=fmt(nowM+p.m),late=Math.round(p.late);
   if(late<=1&&late>=-1)return `Live: on time${p.m<1?', due now':''}${tr}`;
   return `Live: ${late>0?`${late} min late`:`${-late} min early`}, leaves ${leaves}${tr}`;
 }
