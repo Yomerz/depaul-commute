@@ -12,7 +12,8 @@
 //   {rt: route, dest: destination, m: minutes away, dly: delayed, sch: schedule-based (not tracked)}
 // and each Metra departure is
 //   {rt: line (BNSF, UP-N...), tr: train number, dest: last stop ID, m: minutes away,
-//    late: minutes late (null if Metra doesn't say), x: canceled or skipping this stop}
+//    late: minutes late (from Metra, or live time minus the timetable in metra-sched.json; null if neither),
+//    x: canceled or skipping this stop}
 // Each stop is fetched from CTA at most once every 30 seconds, to stay well inside the daily limits;
 // Metra sends one feed for the whole system, fetched at most once every 30 seconds.
 
@@ -134,13 +135,60 @@ async function metra(env) {
       if (r.status !== 401 && r.status !== 403) break;
     }
     if (!r.ok) throw new Error('Metra HTTP ' + r.status);
-    const byStop = metraParse(new Uint8Array(await r.arrayBuffer()), now);
+    const sched = await metraSched();
+    const byStop = metraParse(new Uint8Array(await r.arrayBuffer()), now, sched);
     metraMemo = { at: now, byStop };
     return byStop;
   } catch (e) {
     if (metraMemo && now - metraMemo.at < 300000) return metraMemo.byStop; // keep using a feed up to 5 minutes old
     throw e;
   }
+}
+
+// Metra's live feed has times but no lateness, so the scheduled times come from metra-sched.json,
+// built from Metra's timetable by build_live_ids.py and served by the planner's site. Re-read hourly.
+const SCHED_URL = 'https://yomerz.github.io/depaul-commute/metra-sched.json';
+let schedMemo = null; // {at, stops, trips, cache}
+async function metraSched() {
+  const now = Date.now();
+  if (schedMemo && now - schedMemo.at < (schedMemo.trips ? 3600000 : 300000)) return schedMemo;
+  try {
+    const r = await fetch(SCHED_URL, { cf: { cacheTtl: 3600 } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    schedMemo = { at: now, stops: j.stops, trips: j.trips, cache: new Map() };
+  } catch (e) {
+    // without it, trains still show, just with no lateness; try again in 5 minutes
+    if (!schedMemo || !schedMemo.trips) schedMemo = { at: now, stops: null, trips: null, cache: new Map() };
+    else schedMemo.at = now - 3600000 + 300000;
+  }
+  return schedMemo;
+}
+// one trip's scheduled minutes after midnight, by stop ID
+function schedFor(sched, tripId) {
+  if (!sched || !sched.trips) return null;
+  let m = sched.cache.get(tripId);
+  if (m !== undefined) return m;
+  const code = sched.trips[tripId];
+  m = null;
+  if (code) {
+    m = new Map();
+    let t = 0;
+    for (let i = 0; i < code.length; ) {
+      const s = sched.stops[parseInt(code.substr(i, 2), 36)]; i += 2;
+      if (i === 2) { t = parseInt(code.substr(i, 3), 36); i += 3; } else { t += parseInt(code.substr(i, 2), 36); i += 2; }
+      if (!m.has(s)) m.set(s, t);
+    }
+  }
+  if (sched.cache.size > 3000) sched.cache.clear();
+  sched.cache.set(tripId, m);
+  return m;
+}
+// minutes after midnight in Chicago for a Unix time in seconds
+const chiFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function chiMinutes(sec) {
+  const p = Object.fromEntries(chiFmt.formatToParts(new Date(sec * 1000)).map(x => [x.type, x.value]));
+  return +p.hour * 60 + +p.minute + +p.second / 60;
 }
 
 // Minimal protobuf reader: just the GTFS-realtime fields used here.
@@ -168,7 +216,7 @@ function pb(buf, start, end) {
 const td = new TextDecoder();
 const str = (buf, [s, e]) => td.decode(buf.subarray(s, e));
 
-function metraParse(buf, fetchedAt) {
+function metraParse(buf, fetchedAt, sched) {
   let ts = 0;
   const trips = [];
   pb(buf, 0, buf.length).each((f, w, v) => {
@@ -203,11 +251,16 @@ function metraParse(buf, fetchedAt) {
   const nowS = ts || fetchedAt / 1000, byStop = new Map();
   for (const t of trips) {
     const dest = t.stops[t.stops.length - 1].id, tr = (t.id.match(/_[A-Z]*(\d+)_/) || [])[1] || '';
+    const plan = schedFor(sched, t.id);
     for (const s of t.stops) {
       if (!s.time) continue;
       const m = Math.round((s.time - nowS) / 6) / 10;
       if (m < -2 || m > 180) continue;
-      const d = s.delay !== null ? s.delay : t.delay;
+      let d = s.delay !== null ? s.delay : t.delay;
+      if (d === null && plan && plan.has(s.id)) { // live time minus timetable time, in seconds (wrapping at midnight)
+        const diff = ((chiMinutes(s.time) - plan.get(s.id)) % 1440 + 2160) % 1440 - 720;
+        if (Math.abs(diff) < 240) d = Math.round(diff * 60);
+      }
       if (!byStop.has(s.id)) byStop.set(s.id, []);
       byStop.get(s.id).push({ rt: t.rt, tr, dest, m, late: d === null ? null : Math.round(d / 6) / 10, x: t.cancel || s.skip });
     }

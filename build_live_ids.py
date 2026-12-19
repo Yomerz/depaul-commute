@@ -203,6 +203,49 @@ def main():
           "Pace {pace} (no live data)".format(**stat))
     print(f"wrote {args.out} ({round(args.out.stat().st_size / 1024)} KB)")
 
+    write_metra_sched(metra_zip, args.out.with_name("metra-sched.json"))
+
+
+def b36(n: int, width: int) -> str:
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    s = ""
+    for _ in range(width):
+        n, r = divmod(n, 36)
+        s = digits[r] + s
+    if n:
+        raise ValueError("number too big for its width")
+    return s
+
+
+def write_metra_sched(metra_zip: Path, out: Path) -> None:
+    """metra-sched.json: every Metra trip's scheduled departure at each stop, so the live relay
+    (live-worker.js) can say exactly how late a train is. Metra's live feed uses the same trip IDs.
+
+    {"stops": [stop_id, ...], "trips": {trip_id: code}} where code is, per stop in order,
+    2 base-36 digits of stop index, then the time: 3 digits of minutes after midnight for the
+    first stop, 2 digits of minutes since the previous stop after that. Strings keep it small
+    and quick for the relay to read; it decodes only the trips it needs.
+    """
+    rows = defaultdict(list)
+    for st in gtfs_rows(metra_zip, "stop_times.txt"):
+        t = st.get("departure_time") or st.get("arrival_time")
+        if not t:
+            continue
+        h, m, *_ = t.split(":")
+        rows[st["trip_id"]].append((int(st.get("stop_sequence") or 0), st["stop_id"], int(h) * 60 + int(m)))
+    stop_list = sorted({s for r in rows.values() for _, s, _ in r})
+    ix = {s: i for i, s in enumerate(stop_list)}
+    trips = {}
+    for tid, r in rows.items():
+        r.sort()
+        code, last = [], None
+        for _, s, m in r:
+            code.append(b36(ix[s], 2) + (b36(m, 3) if last is None else b36(m - last, 2)))
+            last = m
+        trips[tid] = "".join(code)
+    out.write_text(json.dumps({"stops": stop_list, "trips": trips}, separators=(",", ":")), encoding="utf-8")
+    print(f"wrote {out}: {len(trips)} Metra trips ({round(out.stat().st_size / 1024)} KB)")
+
 
 if __name__ == "__main__":
     main()
