@@ -7,8 +7,8 @@
 <meta name="claude:search" content="A trip planner for getting to DePaul University's Loop and Lincoln Park campuses on public transit from anywhere in the Chicago area, using CTA trains and buses, Metra trains and Pace buses. Use your location, type an address or cross streets, or search and choose any stop or station to start from, pick when you leave or when you need to arrive (it then works out when to leave), and it finds the simplest scheduled route, with as few changes as possible, and the arrival time. Each trip shows as a colour-coded strip of walking, waiting and riding, an optional map of the route, and links to open the trip in Google Maps or Apple Maps.">
 <meta name="theme-color" content="#005596">
 <!-- Build number for the update check: add 1 on every upload (and to the legacy marker below). The version people see is in #ver. -->
-<meta name="app-build" content="27">
-<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 27 -->
+<meta name="app-build" content="28">
+<!-- legacy update marker, read by copies from before 7.4: id="ver">Version 28 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DePaul Trip">
 <link rel="manifest" href="manifest.webmanifest">
@@ -156,8 +156,28 @@ button.ghost:hover{background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 2px #
 .go a+a:hover,.go button:hover{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 0 0 2px var(--ink)}
 .upd .x:hover{background:rgba(255,255,255,.14);box-shadow:none}
 }
+/* switches: a white thumb behind the chosen option slides between them (set up by initThumbs) */
+.seg.thumbed{position:relative;isolation:isolate}
+.seg.thumbed::before{content:'';position:absolute;z-index:-1;top:4px;bottom:4px;left:0;width:var(--tw,0);transform:translateX(var(--tx,0));border-radius:6px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.seg.thumbed button[aria-pressed=true]{background:transparent}
+.seg.thumbed button{transition:color .3s,background-color .15s,transform .1s}
+@media (hover:hover){.seg.thumbed button[aria-pressed=true]:hover{background:transparent}button.run.busy:hover{background:#ffe9a3;box-shadow:none}}
+/* Find routes while searching: a progress bar that fills from the left */
+button.run{position:relative;isolation:isolate;overflow:hidden}
+button.run::before{content:'';position:absolute;inset:0;z-index:-1;background:#f0b400;transform-origin:left;transform:scaleX(var(--p,0));opacity:0}
+button.run.busy{width:min(100%,380px);background:#ffe9a3;cursor:progress;box-shadow:none}
+button.run.busy::before{opacity:1}
+select,input{transition:background-color .2s,color .2s,opacity .2s}
+@media (prefers-reduced-motion:no-preference){
+.seg.thumbed.ready::before{transition:transform .32s cubic-bezier(.2,.7,.2,1),width .32s cubic-bezier(.2,.7,.2,1)}
+#sl:not([hidden]){animation:drop .18s cubic-bezier(.2,.7,.2,1)}
+.upd:not([hidden]){animation:rise .3s cubic-bezier(.2,.7,.2,1)}
+}
+@keyframes drop{from{opacity:0;transform:translateY(-6px)}}
+@keyframes rise{from{opacity:0;transform:translate(-50%,14px)}}
 @media (prefers-reduced-motion:no-preference){
 button:active,.go a:active{transform:scale(.97)}
+button.run.busy:active{transform:none}
 .seg button[aria-pressed=true]:active,.opts button[aria-pressed=true]:active{transform:none}
 }
 </style>
@@ -194,7 +214,7 @@ button:active,.go a:active{transform:scale(.97)}
   <div><h3>Getting to the first stop</h3><p>Walking is about 3 mph. If the nearest stop is more than a 15-minute walk, the planner also considers driving or being dropped off at a Metra or 'L' station, at about 25 mph on local streets and 50 mph for longer drives, plus 5 minutes to park. Starting points more than about 50 miles from any Metra or 'L' station are outside the planner's area. With Walk only, stops up to a 25-minute walk are used, or up to 50 minutes if nothing is closer. Addresses outside Chicago's street grid are looked up with OpenStreetMap search (&copy; OpenStreetMap contributors) when you tap Find routes.</p></div>
   <div><h3>Getting home</h3><p>Tap Getting Home, pick the campus you're leaving from and type your home address (or tap To home if you've saved one). The trip starts with a walk from campus to the nearest stops and ends with a walk home, or, if home is far from a stop, a drive from a Metra or 'L' station, whether that's your own car or someone picking you up.</p></div>
   <div><h3>Fare</h3><p>The CTA U-Pass covers CTA trains and buses for eligible students; Metra and Pace need their own fare (Ventra app or card). Timetables: CTA as of Nov 2026, Metra Dec 2026, Pace Dec 2026.</p></div>
-</div><p class="ver" id="ver">Version 8.1</p></section>
+</div><p class="ver" id="ver">Version 8.2</p></section>
 <div class="upd" id="upd" role="status" hidden>A newer version of the planner is available. <button type="button" id="updgo">Update</button><button type="button" id="updx" class="x" aria-label="Dismiss">×</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -238,7 +258,71 @@ const walkMin=d=>d*1.3/80;
 // driving: roads are about 1.35x the straight line; about 25 mph for the first 12 km of road, then highway speed (about 50 mph), plus 5 min to park
 const driveMin=d=>{const km=d*1.35/1000;return Math.min(km,12)*1.5+Math.max(0,km-12)*0.75+5};
 const fmt=m=>{m=((Math.round(m)%1440)+1440)%1440;let h=Math.floor(m/60),mm=m%60,ap=h<12?'am':'pm';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')} ${ap}`};
-const say=t=>{$('msg').textContent=t};
+// ---------- Motion: changes on the page slide and fade instead of jumping ----------
+// Everything is instant before the page has finished starting up, and for anyone whose device asks for reduced motion.
+let MOTION=false;
+const calm=()=>!MOTION||matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE='cubic-bezier(.2,.7,.2,1)';
+const frame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// the gap a grid or flex parent puts after a child: collapsing a child must close that too
+const gapAfter=el=>{const p=el.parentElement,cs=p&&getComputedStyle(p);return cs&&/grid|flex/.test(cs.display)?parseFloat(cs.rowGap)||0:0};
+// show or hide a block, sliding its height so everything below moves smoothly; resolves when done
+function reveal(el,show){
+  if(!el)return Promise.resolve();
+  const hiding=!!el._hiding;
+  if(show?(!el.hidden&&!hiding):(el.hidden&&!hiding))return Promise.resolve();
+  el._a?.cancel();el._hiding=false;
+  if(calm()){el.hidden=!show;return Promise.resolve()}
+  el.hidden=false;
+  const h=el.offsetHeight,g=gapAfter(el),open={height:h+'px',opacity:1,marginBottom:'0px',overflow:'hidden'},shut={height:'0px',opacity:0,marginBottom:-g+'px',overflow:'hidden'};
+  el._hiding=!show;
+  const a=el._a=el.animate(show?[shut,open]:[open,shut],{duration:show?280:220,easing:EASE});
+  return a.finished.then(()=>{if(!show)el.hidden=true;el._hiding=false;el._a=null}).catch(()=>{});
+}
+// hide one panel and show another in its place: the space between them eases to the new height
+function swapPanels(out,inn){
+  if(!inn.hidden){out.hidden=true;return}
+  if(calm()){out.hidden=true;inn.hidden=false;return}
+  const p=inn.parentElement,h0=p.offsetHeight;out.hidden=true;inn.hidden=false;const h1=p.offsetHeight;
+  if(h0!==h1)p.animate([{height:h0+'px',overflow:'hidden'},{height:h1+'px',overflow:'hidden'}],{duration:260,easing:EASE});
+  inn.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:260,easing:EASE});
+}
+// change some text with a quick fade; if it wraps to a different number of lines, the height eases too
+function swapText(el,text){
+  if(el.textContent===text)return;
+  if(calm()||!el.offsetParent){el.textContent=text;return}
+  const h0=el.offsetHeight;el.textContent=text;const h1=el.offsetHeight;
+  const k=[{opacity:0},{opacity:1}];
+  if(h0!==h1&&getComputedStyle(el).display!=='inline'){k[0].height=h0+'px';k[1].height=h1+'px';k[0].overflow=k[1].overflow='hidden'}
+  el.animate(k,{duration:280,easing:EASE});
+}
+// something newly shown: fade and settle into place
+function settle(el,delay=0){if(el&&!calm())el.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:360,delay,easing:EASE,fill:'backwards'})}
+// a card redrawn in place (another route option): ease from its old height and fade the new contents in
+function regrow(el,h0){
+  if(!el||calm())return;
+  const h1=el.offsetHeight;
+  if(h0!==h1)el.animate([{height:h0+'px',overflow:'hidden'},{height:h1+'px',overflow:'hidden'}],{duration:300,easing:EASE});
+  for(const c of el.querySelectorAll(':scope>:not(h2):not(.addr):not(.opts)'))c.animate([{opacity:0},{opacity:1}],{duration:280,easing:EASE});
+}
+// two-option switches (To DePaul / Getting Home and the rest): a white thumb slides to the chosen option
+function thumb(seg,instant){
+  const b=seg.querySelector('button[aria-pressed=true]');if(!b||!seg.offsetWidth)return;
+  if(instant||calm())seg.classList.remove('ready');
+  seg.style.setProperty('--tx',b.offsetLeft+'px');seg.style.setProperty('--tw',b.offsetWidth+'px');
+  if(!seg.classList.contains('ready')){seg.offsetWidth;seg.classList.add('ready')}
+}
+function initThumbs(){
+  for(const seg of document.querySelectorAll('.seg')){
+    seg.classList.add('thumbed');thumb(seg,true);
+    new MutationObserver(()=>thumb(seg)).observe(seg,{subtree:true,attributes:true,attributeFilter:['aria-pressed']});
+    // labels that change or load a new font, and switches that appear from hidden, re-measure (instantly if it was hidden)
+    let w=seg.offsetWidth;const ro=new ResizeObserver(()=>{const was=w;w=seg.offsetWidth;thumb(seg,!was)});
+    ro.observe(seg);seg.querySelectorAll('button').forEach(b=>ro.observe(b));
+  }
+}
+const say=t=>swapText($('msg'),t);
 
 let D,N,LAT,LON,SP,RAIL,CELL,CD,MODE;
 const CS=0.005,ck=(a,o)=>Math.floor(a/CS)*100000+Math.floor(o/CS);
@@ -398,25 +482,33 @@ function plan(o,T,svc,acc,dests=CD){
 
 // "Arrive by": find, for each campus, the latest departure whose recommended route still arrives in time.
 // Each guess jumps by however early or late the last guess arrived, then closes in to the minute.
-function arriveBy(o,AR,svc,acc,dests=CD){
-  const cache=new Map,ev=T=>{if(!cache.has(T))cache.set(T,plan(o,T,svc,acc,dests));return cache.get(T)};
+// Runs in steps, pausing between searches so the page stays responsive; onProgress(0..1) reports how far along it is.
+async function arriveBy(o,AR,svc,acc,dests=CD,onProgress){
+  let last=performance.now();
+  const cache=new Map,ev=async T=>{
+    if(!cache.has(T)){cache.set(T,plan(o,T,svc,acc,dests));if(performance.now()-last>30){await frame();last=performance.now()}}
+    return cache.get(T);
+  };
   const res=dests.map(()=>null),Ts=dests.map(()=>AR),floor=Math.max(0,AR-300);
   // first guess: a quick depart-now style plan says roughly how long each trip takes
-  const g0=ev(Math.max(floor,AR-90));
+  const g0=await ev(Math.max(floor,AR-90));
   for(let c=0;c<dests.length;c++){
     let lo=null,hi=AR+1,T=g0[c]?AR-g0[c][0].total-1:AR-75;
     for(let it=0;it<20;it++){
+      // most campuses settle in about five guesses: each guess moves the bar a share of the way
+      onProgress?.((c+1-.6**(it+1))/dests.length);
       T=Math.min(hi-1,Math.max(floor,Math.round(T)));
       if(lo!=null&&T<=lo)T=Math.ceil((lo+hi)/2);
       if(lo!=null&&hi-lo<=1)break;
-      const r=ev(T)[c],a=r?T+r[0].total:Infinity;
+      const r=(await ev(T))[c],a=r?T+r[0].total:Infinity;
       if(a<=AR){
         // on time: you could leave as much later as you'd wait at the first stop, then test one minute past that
         lo=T;const w=r[0].legs[1]&&r[0].legs[1].type==='wait'?Math.floor(r[0].legs[1].t):0;T=w>=1?T+w:T+1;
       }else{hi=T;if(T<=floor)break;T=a===Infinity?T-45:T-(a-AR)-1}
     }
+    onProgress?.((c+1)/dests.length);
     if(lo==null)continue;
-    Ts[c]=lo;res[c]=ev(lo)[c].filter((x,k)=>k===0||lo+x.total<=AR+0.5);
+    Ts[c]=lo;res[c]=(await ev(lo))[c].filter((x,k)=>k===0||lo+x.total<=AR+0.5);
   }
   return {res,Ts};
 }
@@ -620,16 +712,49 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 $('home').hidden=!saved.home;
 
 let timer;
-function render(){
+// Find routes turns into a progress bar while the planner works; the results appear once it has filled.
+// The bar follows the search's real progress (Arrive by runs many searches) and never takes less than a moment,
+// so it reads as a deliberate step rather than a flicker.
+async function findRoutes(){
+  const b=$('run');if(b._busy)return;b._busy=true;
+  const label=b.textContent,t0=performance.now(),MIN=calm()?0:900;
+  let real=0,shown=0,done=false,raf=0;
+  const w0=b.offsetWidth;
+  b.classList.add('busy');b.setAttribute('aria-busy','true');b.textContent='Finding routes…';b.style.setProperty('--p','0');
+  if(!calm()){const w1=b.offsetWidth;if(w1!==w0)b.animate([{width:w0+'px'},{width:w1+'px'}],{duration:300,easing:EASE})}
+  // the bar fills evenly over the minimum time, but never runs ahead of the search's own progress
+  const tick=()=>{
+    const t=MIN?Math.min(1,(performance.now()-t0)/MIN):1,target=done?1:Math.min(.92*(1-(1-t)**2),.08+.84*real);
+    shown+=(target-shown)*(done?.3:.12);if(target-shown<.002)shown=target;
+    b.style.setProperty('--p',shown.toFixed(3));
+    if(!(done&&shown>=1))raf=requestAnimationFrame(tick);
+  };
+  raf=requestAnimationFrame(tick);await frame();await frame();
+  let filled=false;
+  const fill=async()=>{
+    const left=MIN-(performance.now()-t0);if(left>0)await sleep(left);
+    done=true;if(!calm())await sleep(280);filled=true;
+  };
+  try{await render({progress:p=>{real=Math.max(real,p)},beforeShow:fill})}
+  finally{
+    if(!filled){done=true;if(!calm())await sleep(200)}
+    cancelAnimationFrame(raf);
+    const w1=b.offsetWidth;
+    b.classList.remove('busy');b.removeAttribute('aria-busy');b.textContent=label;b.style.removeProperty('--p');
+    if(!calm()){const w2=b.offsetWidth;if(w1!==w2)b.animate([{width:w1+'px'},{width:w2+'px'}],{duration:300,easing:EASE})}
+    b._busy=false;
+  }
+}
+async function render(opts={}){
   if(!D)return;
-  $('out').classList.remove('stale');
+  const gen=render.gen=(render.gen||0)+1;
   saved.last=here.value;saved.acc=acc.value;saved.when=$('when').value;saved.mode=mode;saved.stop=sel?.key;saved.dir=dir;saved.campus=campus;store();
   if(mode==='stop'&&!sel){for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}$('out').innerHTML='';say('Search for a stop or station above and pick it from the list.');return}
   const o=mode==='stop'?{lat:sel.lat,lon:sel.lon,label:sel.name,stops:sel.stops}:locate(here.value);
   // not something the planner can place itself: look the address up, then plan once it's found
   if(!o&&here.value.trim().length>3){
     const q=here.value.trim();say('Looking up that address…');
-    geocode(q).then(r=>{if(r&&here.value.trim()===q)render();else if(!r){$('out').innerHTML='';say(`I couldn’t find “${q}” in Illinois. Try adding the town (like 25 N Main St, Wheaton), cross streets (Belmont & Western) or a nearby station name.`)}})
+    return geocode(q).then(r=>{if(r&&here.value.trim()===q)return render(opts);else if(!r){$('out').innerHTML='';say(`I couldn’t find “${q}” in Illinois. Try adding the town (like 25 N Main St, Wheaton), cross streets (Belmont & Western) or a nearby station name.`)}})
       .catch(()=>say('Couldn’t look up that address right now. Check your connection, or type cross streets (like Belmont & Western) or a station name.'));
     return;
   }
@@ -644,15 +769,16 @@ function render(){
   const [h,mi]=(tm.value||'08:00').split(':').map(Number),T=h*60+mi;
   const {A,stale}=services(date,wd);
   const arrMode=$('when').value==='arr';
-  // working backwards takes a moment: show a message first so the page doesn't look frozen
-  if(arrMode&&!render.go){say('Working out when you need to leave…');clearTimeout(render.tid);render.tid=setTimeout(()=>{render.go=1;try{render()}finally{render.go=0}},40);return}
+  // working backwards runs many searches: say so (the Find routes bar shows how far along it is)
+  if(arrMode)say('Working out when you need to leave…');
   // To DePaul: from o to both campuses. Getting Home: from the chosen campus (walking to its stops) to o.
   const home=dir==='home',C=CAMPUS[campus];
   const from=home?{lat:C.lat,lon:C.lon,label:C.name}:o;
   const dests=home?[homeDest(o,acc.value)]:CD;
   if(home)dests[0].addr=`From ${C.name} to ${o.label}`;
   let res,Ts;
-  if(arrMode)({res,Ts}=arriveBy(from,T,A,home?'walk':acc.value,dests));else{res=plan(from,T,A,home?'walk':acc.value,dests);Ts=dests.map(()=>T)}
+  if(arrMode)({res,Ts}=await arriveBy(from,T,A,home?'walk':acc.value,dests,opts.progress));else{await frame();res=plan(from,T,A,home?'walk':acc.value,dests);Ts=dests.map(()=>T)}
+  if(gen!==render.gen)return; // a newer search started meanwhile
   const nb=near(o.lat,o.lon,3500).sort((a,b)=>a[1]-b[1])[0];
   const nr=RAIL.map(s=>[s,hav(o.lat,o.lon,LAT[s],LON[s])]).sort((a,b)=>a[1]-b[1])[0];
   const walkOnly=acc.value==='walk',far=!o.stops&&(!nb||walkMin(nb[1])>25);
@@ -665,11 +791,15 @@ function render(){
     const lb=home?(res[0]?[`${fmt(Ts[0])} from ${C.name}`]:[]):CAMPUS.map((c,i)=>res[i]?`${fmt(Ts[i])} for ${i===0?'the Loop':'Lincoln Park'}`:null).filter(Boolean);
     m+=lb.length?` To ${home?'get home':'arrive'} by ${fmt(T)}, leave by ${lb.join(', or ')}.`:` No scheduled trip ${home?'gets you home':'arrives'} by ${fmt(T)}. Try a later time${walkOnly?`, or allow driving ${home?'from':'to'} a station under ${home?'The last stretch home':'Getting to the first stop'}`:''}.`;
   }
+  opts.progress?.(1);
+  if(opts.beforeShow){await opts.beforeShow();if(gen!==render.gen)return}
   say(m);
   for(const k in MAPS){MAPS[k].remove();delete MAPS[k]}
   const now=new Date(),today=y===now.getFullYear()&&mo===now.getMonth()+1&&d===now.getDate();
   OPTS=res;SEL=[];CTX={Ts,from,dests,mode:arrMode?'arr':'dep',today};
+  $('out').classList.remove('stale');
   $('out').innerHTML=dests.map((c,i)=>card(c,res[i],Ts[i],from,i)).join('');
+  $('out').querySelectorAll('article').forEach((a,i)=>settle(a,i*90));
   LAST=res.map(x=>x&&x[0]);
   liveTick();
   if(scrollAfter){scrollAfter=false;$('out').scrollIntoView({behavior:'smooth',block:'start'})}
@@ -692,21 +822,21 @@ $('f').addEventListener('submit',e=>{
   if(mode==='stop'&&!sel){
     const t=sq.value.trim(),h=search(sq.value);
     // an address rather than a stop name: plan from the address
-    if(t.length>3&&(addrOf(t)||!h.length||(looksAddr(t)&&!h.some(x=>x.lc===t.toLowerCase())))){useAddr(t);scrollAfter=innerWidth<=760;render();return}
+    if(t.length>3&&(addrOf(t)||!h.length||(looksAddr(t)&&!h.some(x=>x.lc===t.toLowerCase())))){useAddr(t);scrollAfter=innerWidth<=760;findRoutes();return}
     if(!h.length)return say(t?'No stop matches that name. Try another spelling, or type an address.':'Type a stop, station or address first.');
     // several stops with the same name (like Belmont): let the user pick rather than guess
     const base=x=>x.lc.replace(/\s*\(.*\)\s*$/,''),typed=sq.value.trim().toLowerCase(),exact=h.filter(x=>x.lc===typed);
     if(!(exact.length===1&&/\(/.test(typed))&&h.filter(x=>base(x)===base(h[0])).length>1){sq.focus();showList();return say(`There's more than one ${h[0].name.replace(/\s*\(.*\)\s*$/,'')}. Pick the one you mean from the list (the lines each one serves are shown under it).`)}
     scrollAfter=innerWidth<=760;
-    choose(h[0]);render();
-  }else{scrollAfter=innerWidth<=760&&(mode==='stop'||!!here.value.trim());render()}
+    choose(h[0]);findRoutes();
+  }else{scrollAfter=innerWidth<=760&&(mode==='stop'||!!here.value.trim());findRoutes()}
 });
 let scrollAfter=false;
 $('later').addEventListener('click',()=>{if($('when').value==='now'){$('when').value='dep';syncWhen()}const [h,m]=tm.value.split(':').map(Number),t=(h*60+m+30)%1440;tm.value=`${pad(Math.floor(t/60))}:${pad(t%60)}`;
   // the one shortcut that searches straight away: same trip, 30 minutes later
-  if(D&&((mode==='stop'&&sel)||(mode==='loc'&&locate(here.value)))){scrollAfter=innerWidth<=760;render()}
+  if(D&&((mode==='stop'&&sel)||(mode==='loc'&&locate(here.value)))){scrollAfter=innerWidth<=760;findRoutes()}
   else changed(`Time moved to ${fmt(t)}. Set where you're starting from, then tap Find routes.`)});
-$('sethome').addEventListener('click',()=>{if(mode==='stop'){if(!sel)return say('Pick a stop first, then save it.');saved.home={stop:sel.key}}else{if(!locate(here.value))return say('Type or find your home location first, then save it.');saved.home={q:here.value}}store();$('home').hidden=false;say('Saved as home. Next time the planner opens with it filled in: just tap Find routes.')});
+$('sethome').addEventListener('click',()=>{if(mode==='stop'){if(!sel)return say('Pick a stop first, then save it.');saved.home={stop:sel.key}}else{if(!locate(here.value))return say('Type or find your home location first, then save it.');saved.home={q:here.value}}store();if($('home').hidden){$('home').hidden=false;settle($('home'))}say('Saved as home. Next time the planner opens with it filled in: just tap Find routes.')});
 $('home').addEventListener('click',()=>{const h=saved.home;if(!h)return;if(h.stop&&GK.get(h.stop)){choose(GK.get(h.stop))}else if(h.q){setMode('loc');here.value=h.q;changed('Home filled in. Tap Find routes to plan your trip.')}});
 $('gps').addEventListener('click',()=>{
   const fail=()=>say('Location isn’t available here. Inside the Claude app, pages can’t read your location: open the planner’s own web link instead, or type where you are.');
@@ -750,32 +880,43 @@ $('out').addEventListener('click',e=>{
     // switch this campus card to another route option
     const ci=+ob.dataset.c,k=+ob.dataset.k;if((SEL[ci]||0)===k)return;
     SEL[ci]=k;LAST[ci]=OPTS[ci][k];MAPS[ci]?.remove();delete MAPS[ci];
+    const h0=$('card'+ci).offsetHeight;
     $('card'+ci).outerHTML=card(CTX.dests[ci],OPTS[ci],CTX.Ts[ci],CTX.from,ci);liveTick();
+    regrow($('card'+ci),h0);
     $('card'+ci).querySelector(`.optbtn[data-k="${k}"]`)?.focus();
     return;
   }
   const b=e.target.closest('.mapbtn');if(!b)return;
-  const ci=+b.dataset.c,el=$('map'+ci),open=el.hidden;
-  el.hidden=!open;b.setAttribute('aria-expanded',open);b.textContent=open?'Hide map':'Show route on map';
-  if(open)drawMap(ci);
+  const ci=+b.dataset.c,el=$('map'+ci),open=el.hidden||!!el._hiding;
+  b.setAttribute('aria-expanded',open);swapText(b,open?'Hide map':'Show route on map');
+  // the map is drawn once its space has opened, so it fits the route at full size
+  reveal(el,open).then(()=>{if(open&&!el.hidden&&!el._hiding)drawMap(ci)});
 });
 const sq=$('sq'),sl=$('sl');
-function setMode(m){mode=m;$('mLoc').setAttribute('aria-pressed',m==='loc');$('mStop').setAttribute('aria-pressed',m==='stop');$('locBox').hidden=m!=='loc';$('stopBox').hidden=m!=='stop';$('acc').disabled=m==='stop'}
+function setMode(m){mode=m;$('mLoc').setAttribute('aria-pressed',m==='loc');$('mStop').setAttribute('aria-pressed',m==='stop');m==='loc'?swapPanels($('stopBox'),$('locBox')):swapPanels($('locBox'),$('stopBox'));$('acc').disabled=m==='stop'}
+// show or hide Use my location: the address box beside it eases to its new width, and the button fades in
+function showGps(show){
+  const g=$('gps');if(g.hidden===!show)return;
+  if(calm()){g.hidden=!show;return}
+  const w0=here.offsetWidth;g.hidden=!show;const w1=here.offsetWidth;
+  if(w0!==w1)here.animate([{flex:`0 0 ${w0}px`},{flex:`0 0 ${w1}px`}],{duration:260,easing:EASE});
+  if(show)g.animate([{opacity:0,transform:'scale(.94)'},{opacity:1,transform:'none'}],{duration:260,easing:EASE});
+}
 const LEDE=$('lede').textContent;
 function setDir(d,quiet){
   dir=d;const h=d==='home';
   $('dTo').setAttribute('aria-pressed',!h);$('dHome').setAttribute('aria-pressed',h);
-  $('campBox').hidden=!h;
-  $('h1').textContent=h?'Get home from DePaul':'Get to DePaul';
-  $('lede').textContent=h?'The simplest scheduled route home from the Loop or Lincoln Park campus, with as few changes as possible, on CTA trains and buses, Metra and Pace.':LEDE;
-  $('hereL').textContent=h?'Where’s home?':'Where are you?';
+  reveal($('campBox'),h);
+  swapText($('h1'),h?'Get home from DePaul':'Get to DePaul');
+  swapText($('lede'),h?'The simplest scheduled route home from the Loop or Lincoln Park campus, with as few changes as possible, on CTA trains and buses, Metra and Pace.':LEDE);
+  swapText($('hereL'),h?'Where’s home?':'Where are you?');
   here.placeholder=h?'Your home address, like 25 N Main St, Wheaton':'Address or cross streets, like 25 N Main St, Wheaton';
-  $('mLoc').textContent=h?'An address':'My location';
-  $('sqL').textContent=h?'Go to a stop, station or address':'Start from a stop, station or address';
-  $('gps').hidden=h;
-  $('accL').textContent=h?'The last stretch home':'Getting to the first stop';
+  swapText($('mLoc'),h?'An address':'My location');
+  swapText($('sqL'),h?'Go to a stop, station or address':'Start from a stop, station or address');
+  showGps(!h);
+  swapText($('accL'),h?'The last stretch home':'Getting to the first stop');
   $('accD').textContent=h?'Drive or get picked up':'Drive or get dropped off';
-  $('home').textContent=h?'To home':'From home';
+  swapText($('home'),h?'To home':'From home');
   if(quiet)return;
   // heading home: start with the saved home filled in
   if(h&&saved.home)$('home').click();else changed();
@@ -785,6 +926,8 @@ $('dTo').addEventListener('click',()=>{if(dir!=='to')setDir('to')});
 $('dHome').addEventListener('click',()=>{if(dir!=='home')setDir('home')});
 [0,1].forEach(c=>$('c'+c).addEventListener('click',()=>{if(campus!==c){setCampus(c);changed()}}));
 setDir(dir,true);setCampus(campus);
+// switches get their sliding thumb once laid out; animations start after the first paint, so loading doesn't animate
+initThumbs();requestAnimationFrame(()=>requestAnimationFrame(()=>{MOTION=true}));
 $('mLoc').addEventListener('click',()=>{setMode('loc');changed()});
 $('mStop').addEventListener('click',()=>{setMode('stop');changed(sel?null:'Search for a stop or station, pick it from the list, then tap Find routes.');sq.focus()});
 function showList(){
@@ -838,7 +981,8 @@ sq.addEventListener('blur',()=>setTimeout(()=>{sl.hidden=true;sq.setAttribute('a
   };
   setInterval(()=>{lastCheck=0;bg()},30*60000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')bg()});
-  $('updx').addEventListener('click',()=>{$('upd').hidden=true});
+  $('updx').addEventListener('click',()=>{const u=$('upd');if(calm()){u.hidden=true;return}
+    u.animate([{opacity:1},{opacity:0,transform:'translate(-50%,12px)'}],{duration:200,easing:EASE}).finished.then(()=>{u.hidden=true})});
 }
 }
 </script>
